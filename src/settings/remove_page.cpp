@@ -43,6 +43,21 @@ std::string shortPath(const Game& g, const std::string& path)
     return path;
 }
 
+std::string removePartLabel(unsigned part)
+{
+    switch (part) {
+        case O2N_RM_ROMFS: return brls::getStr("o2n_settings/remove_page/part_data");
+        case O2N_RM_CODE: return brls::getStr("o2n_settings/remove_page/part_code");
+        case O2N_RM_PACK: return brls::getStr("o2n_settings/remove_page/part_shader");
+        case O2N_RM_FIX: return brls::getStr("o2n_settings/remove_page/part_fix");
+        case O2N_RM_MOVIES: return brls::getStr("o2n_settings/remove_page/part_movies");
+        case O2N_RM_LOGS: return brls::getStr("o2n_settings/remove_page/part_logs");
+        case O2N_RM_SETTINGS: return brls::getStr("o2n_settings/remove_page/part_settings");
+        case O2N_RM_TITLE: return brls::getStr("o2n_settings/remove_page/part_title");
+        default: return {};
+    }
+}
+
 struct Job
 {
     std::string folder, title;
@@ -142,7 +157,7 @@ class RemovePage : public Page
         settings.emplace_back();
         Setting& s = settings.back();
         auto cell = new brls::BooleanCell();
-        cell->init(o2n_remove_title(part), false, [this, part](bool on) {
+        cell->init(removePartLabel(part), false, [this, part](bool on) {
             chosen = on ? chosen | O2N_RM_BIT(part) : chosen & ~O2N_RM_BIT(part);
         });
         s.cell = cell;
@@ -152,7 +167,7 @@ class RemovePage : public Page
             n += (k ? ", " : "") + names[k];
         }
         if (names.size() > 4) {
-            n += " and " + std::to_string(names.size() - 4) + " more";
+            n += brls::getStr("o2n_settings/remove_page/more_files", names.size() - 4);
         }
         setNote(s, n);
     }
@@ -167,7 +182,7 @@ class RemovePage : public Page
         std::string list;
         for (unsigned part = 0; part < O2N_RM_PARTS; part++) {
             if (chosen & O2N_RM_BIT(part)) {
-                list += std::string("\n") + o2n_remove_title(part);
+                list += std::string("\n") + removePartLabel(part);
             }
         }
         int at = index;
@@ -216,7 +231,7 @@ void uninstall(int index)
     }
     std::string what;
     for (uint32_t k = 0; k < job->plan.count; k++) {
-        what += (k ? " and " : "") + shortPath(g, job->plan.t[k].path);
+        what += (k ? ", " : "") + shortPath(g, job->plan.t[k].path);
     }
     if (what == "") {
         what = "games/" + g.folder;

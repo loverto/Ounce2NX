@@ -190,7 +190,7 @@ class ConsoleTab : public Page
             uint32_t rc = o2n_ui_icon_compare(g.info->title_id, &ic);
             report += g.displayName() + ": ";
             if (rc) {
-                report += "can't check (ns " + code(rc) + ")";
+                report += brls::getStr("o2n_settings/console_tab/icon_check_failed", code(rc));
             } else if (!ic.cache_bytes || !ic.storage_bytes) {
                 report += brls::getStr("o2n_settings/console_tab/missing_icon");
             } else {
@@ -232,11 +232,11 @@ class AboutTab : public Page
         content->addView(f);
         content->addView(section(brls::getStr("o2n_settings/console_tab/open_source")));
         auto l = card();
-        l->addView(note("Ounce2NX: MIT\nborealis: Apache 2.0, with nanovg (zlib), yoga (MIT), "
-                        "fmt (MIT), tinyxml2 (zlib), tweeny (MIT) and libpulsar (MIT)\n"
-                        "Material icons: Apache 2.0\nlibnx: ISC\ndeko3d: zlib\nThe full "
-                        "licence texts are in this app's romfs, in the folder licenses.",
-                        17));
+        l->addView(note(std::string("Ounce2NX: MIT\nborealis: Apache 2.0\n"
+                                    "nanovg: zlib; yoga: MIT; fmt: MIT; tinyxml2: zlib; "
+                                    "tweeny: MIT; libpulsar: MIT\n"
+                                    "Material Icons: Apache 2.0\nlibnx: ISC\ndeko3d: zlib\n") +
+                        brls::getStr("o2n_settings/console_tab/license_location"), 17));
         content->addView(l);
     }
 };

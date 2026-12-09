@@ -476,12 +476,10 @@ class GameTab : public Page
             }
             O2nNpdm npdm;
             if (n && o2n_npdm_parse(buf, n, &npdm, err, sizeof(err)) == 0) {
-                char t[200];
-                std::snprintf(t, sizeof(t),
-                              "\nMade for %s. Main thread: priority %u, core %u, stack 0x%x",
-                              npdm.switch2 ? "Switch 2" : "Switch 1", npdm.main_priority,
-                              npdm.main_core, npdm.main_stack_size);
-                lines += t;
+                lines += brls::getStr("o2n_settings/game_tab/game_platform",
+                                      npdm.switch2 ? "Switch 2" : "Switch 1");
+                lines += brls::getStr("o2n_settings/game_tab/main_thread", npdm.main_priority,
+                                      npdm.main_core, npdm.main_stack_size);
             } else {
                 lines += std::string("\nmain.npdm: ") + (n ? err : brls::getStr("o2n_settings/game_tab/cannot_read"));
             }

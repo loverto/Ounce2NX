@@ -33,9 +33,11 @@ sentence that says what the choice does, and nothing a value already says.
 A new setting is added to `include/o2n/config.h`, `game_tab.cpp` and
 `config/settings.ini.example` together.
 
-The settings app follows the Switch system language for Simplified Chinese
-and falls back to English for other languages. On a desktop settings build
-use `O2N_UI_LANG=zh-CN` to exercise the translated pages.
-The common settings-model diagnostics and game profile labels are not
-translated by these catalogs. Keep the locale files under `res/i18n/` in sync
-when adding a message, and keep placeholders in the same order.
+The settings NRO follows the Switch system language: English, French, German,
+Spanish, Italian, Dutch, Portuguese, Russian, Japanese, Korean, and both
+Simplified and Traditional Chinese. Regional OS codes select the corresponding
+catalog; unknown languages fall back to English. On a desktop settings build,
+use e.g. `O2N_UI_LANG=zh-TW` to exercise another locale.
+The lower-level diagnostic output, external game profile text and logs retain their
+source wording. Keep the locale files under `res/i18n/` in sync
+when adding a message. The NRO build checks catalog coverage and placeholders.

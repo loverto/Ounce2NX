@@ -1,0 +1,16 @@
+{
+  "back": "Voltar",
+  "cancel": "Cancelar",
+  "delete": "Apagar",
+  "exit": "Sair",
+  "exit_hint": "Sair desta aplicação?",
+  "input": "Introduza texto…",
+  "left": "Esquerda",
+  "off": "Desligado",
+  "ok": "OK",
+  "on": "Ligado",
+  "open": "Abrir",
+  "right": "Direita",
+  "save": "Guardar",
+  "submit": "Enviar"
+}

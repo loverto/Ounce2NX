@@ -7,6 +7,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "locale.hpp"
+
 #include "games.hpp"
 #include "kit.hpp"
 #include "screens.hpp"
@@ -19,30 +21,33 @@
 
 namespace
 {
-// borealis draws labels in its default font, which on the console is the
-// Simplified Chinese system font; its punctuation and accented letters are
-// the wide CJK forms. The default name is given the Standard system font
-// instead, with the other system fonts as fallbacks. Before the first label:
-// borealis keeps the default font from its first use.
-void useStandardFont()
+// Use the Nintendo fonts already resident on the console. The language's
+// preferred face comes first so shared Han glyphs use the correct forms.
+void useSystemFont(std::string_view locale)
 {
-    PlFontData standard;
-    if (R_FAILED(plGetSharedFontByType(&standard, PlSharedFontType_Standard))) {
-        return;
+    if (locale == "zh-Hans") {
+        return; // Borealis already uses this as the primary face.
     }
+    const auto type = locale == "zh-Hant" ? PlSharedFontType_ChineseTraditional :
+        locale == "ko" ? PlSharedFontType_KO : PlSharedFontType_Standard;
+    PlFontData fontData;
+    if (R_FAILED(plGetSharedFontByType(&fontData, type))) return;
+
     std::vector<int> fallbacks;
-    for (const std::string& name :
-         {brls::FONT_CHINESE_SIMPLIFIED, brls::FONT_CHINESE_SIMPLIFIED_EXT,
-          brls::FONT_CHINESE_TRADITIONAL, brls::FONT_KOREAN_REGULAR, brls::FONT_SWITCH_ICONS,
-          brls::FONT_MATERIAL_ICONS}) {
+    auto fallback = [&](const std::string& name) {
         int handle = brls::Application::getFont(name);
-        if (handle != brls::FONT_INVALID) {
-            fallbacks.push_back(handle);
-        }
+        if (handle != brls::FONT_INVALID) fallbacks.push_back(handle);
+    };
+    // Keep original handles before replacing Borealis's default alias.
+    for (const std::string& name :
+         {brls::FONT_REGULAR, brls::FONT_CHINESE_SIMPLIFIED,
+          brls::FONT_CHINESE_SIMPLIFIED_EXT, brls::FONT_CHINESE_TRADITIONAL,
+          brls::FONT_KOREAN_REGULAR, brls::FONT_SWITCH_ICONS, brls::FONT_MATERIAL_ICONS}) {
+        fallback(name);
     }
     // The shared font memory is the system's and stays mapped.
-    if (!brls::Application::loadFontFromMemory(brls::FONT_CHINESE_SIMPLIFIED, standard.address,
-                                               standard.size, false)) {
+    if (!brls::Application::loadFontFromMemory(brls::FONT_CHINESE_SIMPLIFIED, fontData.address,
+                                               fontData.size, false)) {
         return;
     }
     NVGcontext* vg = brls::Application::getNVGContext();
@@ -63,13 +68,12 @@ int main(int argc, char* argv[])
     }
     o2n::ui::loadGames();
 
-    // The Switch wrapper initializes set before main. Use only bundled locales
-    // so users with other system languages get the complete English UI.
+    // The Switch wrapper initializes set before main.
     const char* requested = std::getenv("O2N_UI_LANG");
 #ifdef __SWITCH__
     u64 code = 0;
     char language[sizeof(code) + 1] = {};
-    if (!requested && R_SUCCEEDED(setGetSystemLanguage(&code))) {
+    if ((!requested || !*requested) && R_SUCCEEDED(setGetSystemLanguage(&code))) {
         std::memcpy(language, &code, sizeof(code));
         requested = language;
     }
@@ -78,18 +82,15 @@ int main(int argc, char* argv[])
     if (!requested || !*requested) requested = std::getenv("LC_MESSAGES");
     if (!requested || !*requested) requested = std::getenv("LANG");
 #endif
-    const std::string_view locale = requested ? requested : "";
-    const bool simplified = locale == "zh" || locale.substr(0, 7) == "zh-Hans" ||
-                            locale.substr(0, 5) == "zh-CN" || locale.substr(0, 5) == "zh_CN" ||
-                            locale.substr(0, 5) == "zh-SG" || locale.substr(0, 5) == "zh_SG";
-    brls::Platform::APP_LOCALE_DEFAULT = simplified ? brls::LOCALE_ZH_HANS : brls::LOCALE_EN_US;
+    const std::string_view locale = o2n::ui::settingsLocale(requested ? requested : "");
+    brls::Platform::APP_LOCALE_DEFAULT = locale;
     if (!brls::Application::init()) {
         brls::Logger::error("borealis did not start");
         return EXIT_FAILURE;
     }
     brls::Application::createWindow("Ounce2NX settings");
 #ifdef __SWITCH__
-    useStandardFont();
+    useSystemFont(locale);
 #endif
     o2n::ui::applyStyle();
     brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);

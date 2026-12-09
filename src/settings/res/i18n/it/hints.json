@@ -1,0 +1,16 @@
+{
+  "back": "Indietro",
+  "cancel": "Annulla",
+  "delete": "Elimina",
+  "exit": "Esci",
+  "exit_hint": "Uscire da questa applicazione?",
+  "input": "Inserisci testo…",
+  "left": "Sinistra",
+  "off": "No",
+  "ok": "OK",
+  "on": "Sì",
+  "open": "Apri",
+  "right": "Destra",
+  "save": "Salva",
+  "submit": "Invia"
+}

@@ -6,6 +6,15 @@
 #include "o2n/upscale.h"
 #include "o2n/util.h"
 
+/* The settings NRO supplies a translator. Other consumers keep these
+   same English messages without depending on the UI library. */
+#ifdef O2N_LOCALIZE_SETTINGS
+extern const char *o2n_settings_message(const char *key, const char *english);
+#define O2N_MSG(key, english) o2n_settings_message(key, english)
+#else
+#define O2N_MSG(key, english) (english)
+#endif
+
 /* Whether option k changes anything itself: a patch, a shader swap, a
    shader_depth_off line, a gpu_max_anisotropy line or a scene_fxaa line of
    its own. */
@@ -142,7 +151,7 @@ void o2n_option_row_value(const O2nGameInfo *gi, const O2nConfig *cfg, const O2n
 {
     (void)cfg;
     if (!row->group) {
-        o2n_strlcpy(out, choice ? "On" : "Off", outsz);
+        o2n_strlcpy(out, choice ? O2N_MSG("on", "On") : O2N_MSG("off", "Off"), outsz);
         return;
     }
     if (choice <= 0 || (uint32_t)choice > row->count) {
@@ -151,7 +160,7 @@ void o2n_option_row_value(const O2nGameInfo *gi, const O2nConfig *cfg, const O2n
             const char *v = label_value(o);
             o2n_strlcpy(out, v ? v : o->name + o2n_option_group_len(o->name) + 1, outsz);
         } else {
-            o2n_strlcpy(out, "Default", outsz);
+            o2n_strlcpy(out, O2N_MSG("default", "Default"), outsz);
         }
         return;
     }
@@ -236,13 +245,13 @@ void o2n_render_note(const O2nGameInfo *gi, const O2nConfig *cfg, char *out, siz
     O2nSceneChoice sc;
     o2n_scene_choice(gi, cfg, &sc);
     if (sc.rw == O2N_OUTPUT_WIDTH && sc.rh == O2N_OUTPUT_HEIGHT) {
-        o2n_strlcpy(out, "Lower: lighter, blurrier", outsz);
+        o2n_strlcpy(out, O2N_MSG("render_lower", "Lower: lighter, blurrier"), outsz);
     } else if (sc.upscaler) {
-        o2n_strlcpy(out, "3D only, text stays sharp", outsz);
+        o2n_strlcpy(out, O2N_MSG("render_3d", "3D only, text stays sharp"), outsz);
     } else if (runtime_upscalers(gi)) {
-        o2n_strlcpy(out, "Text gets stretched too", outsz);
+        o2n_strlcpy(out, O2N_MSG("render_text", "Text gets stretched too"), outsz);
     } else {
-        o2n_strlcpy(out, "Text gets stretched too", outsz);
+        o2n_strlcpy(out, O2N_MSG("render_text", "Text gets stretched too"), outsz);
     }
 }
 
@@ -303,13 +312,16 @@ void o2n_upscale_set(const O2nGameInfo *gi, O2nConfig *cfg, uint32_t choice)
 void o2n_upscale_value(const O2nGameInfo *gi, uint32_t choice, char *out, size_t outsz)
 {
     if (runtime_upscalers(gi)) {
-        o2n_strlcpy(out, o2n_up_label(choice), outsz);
+        const char *label = choice == O2N_UP_NONE ? O2N_MSG("none", "None") :
+                            choice == O2N_UP_SHARP ? O2N_MSG("bilinear_sharp", "Bilinear + sharpening") :
+                            o2n_up_label(choice);
+        o2n_strlcpy(out, label, outsz);
         return;
     }
     uint32_t m[O2N_OPTION_MAX];
     uint32_t n = upscale_members(gi, m);
     if (choice < 1 || choice > n) {
-        o2n_strlcpy(out, "None", outsz);
+        o2n_strlcpy(out, O2N_MSG("none", "None"), outsz);
         return;
     }
     const O2nOption *o = &gi->option[m[choice - 1]];
@@ -339,28 +351,28 @@ void o2n_upscale_note(const O2nGameInfo *gi, const O2nConfig *cfg, char *out, si
     if (runtime_upscalers(gi) && full && sc.dyn) {
         /* The picture stays 1280x720: the game stretches a lowered scene in
            its own passes, before the runtime sees the picture. */
-        o2n_snprintf(out, outsz, "No effect at %ux%u", O2N_OUTPUT_WIDTH, O2N_OUTPUT_HEIGHT);
+        o2n_snprintf(out, outsz, O2N_MSG("no_effect", "No effect at %ux%u"), O2N_OUTPUT_WIDTH, O2N_OUTPUT_HEIGHT);
     } else if (rt != O2N_UP_NONE && full) {
-        o2n_snprintf(out, outsz, "No effect at %ux%u", O2N_OUTPUT_WIDTH,
+        o2n_snprintf(out, outsz, O2N_MSG("no_effect", "No effect at %ux%u"), O2N_OUTPUT_WIDTH,
                      O2N_OUTPUT_HEIGHT);
     } else if (rt == O2N_UP_SHARP) {
-        o2n_strlcpy(out, "Lighter than FSR 1", outsz);
+        o2n_strlcpy(out, O2N_MSG("lighter_fsr", "Lighter than FSR 1"), outsz);
     } else if (rt == O2N_UP_FSR1) {
-        o2n_strlcpy(out, "Sharpest, heaviest", outsz);
+        o2n_strlcpy(out, O2N_MSG("sharpest_heaviest", "Sharpest, heaviest"), outsz);
     } else if (k < 0 && full && sc.dyn) {
-        o2n_strlcpy(out, "Drops get a plain stretch", outsz);
+        o2n_strlcpy(out, O2N_MSG("plain_drops", "Drops get a plain stretch"), outsz);
     } else if (k < 0 && full) {
-        o2n_snprintf(out, outsz, "No effect at %ux%u", O2N_OUTPUT_WIDTH,
+        o2n_snprintf(out, outsz, O2N_MSG("no_effect", "No effect at %ux%u"), O2N_OUTPUT_WIDTH,
                      O2N_OUTPUT_HEIGHT);
     } else if (k < 0) {
-        o2n_strlcpy(out, "Plain stretch, text too", outsz);
+        o2n_strlcpy(out, O2N_MSG("plain_stretch", "Plain stretch, text too"), outsz);
     } else if (o2n_upscale_inactive(gi, cfg)) {
-        o2n_snprintf(out, outsz, "No effect at %ux%u", O2N_OUTPUT_WIDTH,
+        o2n_snprintf(out, outsz, O2N_MSG("no_effect", "No effect at %ux%u"), O2N_OUTPUT_WIDTH,
                      O2N_OUTPUT_HEIGHT);
     } else if (gi->option[k].note[0]) {
         o2n_strlcpy(out, gi->option[k].note, outsz);
     } else {
-        o2n_strlcpy(out, "3D only, text stays sharp", outsz);
+        o2n_strlcpy(out, O2N_MSG("render_3d", "3D only, text stays sharp"), outsz);
     }
 }
 
@@ -385,11 +397,11 @@ static void idle_size_note(int idle, const O2nSceneChoice *sc, bool dynamic_row,
                            size_t outsz)
 {
     if (idle == IDLE_SMALLEST) {
-        o2n_strlcpy(out, "Render resolution is already the lowest", outsz);
+        o2n_strlcpy(out, O2N_MSG("already_lowest", "Render resolution is already the lowest"), outsz);
     } else if (dynamic_row) {
-        o2n_snprintf(out, outsz, "Lowest resolution must be below %ux%u", sc->rw, sc->rh);
+        o2n_snprintf(out, outsz, O2N_MSG("below_size", "Lowest resolution must be below %ux%u"), sc->rw, sc->rh);
     } else {
-        o2n_strlcpy(out, "Must be below the render resolution", outsz);
+        o2n_strlcpy(out, O2N_MSG("below_render", "Must be below the render resolution"), outsz);
     }
 }
 
@@ -398,13 +410,13 @@ void o2n_dynamic_note(const O2nGameInfo *gi, const O2nConfig *cfg, char *out, si
     O2nSceneChoice sc;
     int idle = dynamic_idle(gi, cfg, &sc);
     if (!cfg->dynamic) {
-        o2n_strlcpy(out, "Lowers 3D resolution to hold the FPS limit", outsz);
+        o2n_strlcpy(out, O2N_MSG("lower_to_hold", "Lowers 3D resolution to hold the FPS limit"), outsz);
     } else if (idle == IDLE_FPS) {
-        o2n_strlcpy(out, "Needs an FPS limit", outsz);
+        o2n_strlcpy(out, O2N_MSG("needs_limit", "Needs an FPS limit"), outsz);
     } else if (idle) {
         idle_size_note(idle, &sc, true, out, outsz);
     } else {
-        o2n_snprintf(out, outsz, "Down to %ux%u to hold %u fps", sc.fw, sc.fh,
+        o2n_snprintf(out, outsz, O2N_MSG("down_to", "Down to %ux%u to hold %u fps"), sc.fw, sc.fh,
                      sc.fps);
     }
 }
@@ -447,9 +459,9 @@ void o2n_floor_note(const O2nGameInfo *gi, const O2nConfig *cfg, char *out, size
     O2nSceneChoice sc;
     int idle = dynamic_idle(gi, cfg, &sc);
     if (!cfg->dynamic) {
-        o2n_strlcpy(out, "Dynamic resolution is off", outsz);
+        o2n_strlcpy(out, O2N_MSG("dynamic_off", "Dynamic resolution is off"), outsz);
     } else if (idle == IDLE_FPS) {
-        o2n_strlcpy(out, "Dynamic resolution needs an FPS limit", outsz);
+        o2n_strlcpy(out, O2N_MSG("dynamic_needs_limit", "Dynamic resolution needs an FPS limit"), outsz);
     } else if (idle) {
         idle_size_note(idle, &sc, false, out, outsz);
     } else {
@@ -467,7 +479,7 @@ const char *o2n_fps_note(const O2nGameInfo *gi, const O2nConfig *cfg)
     if (!gi || !o2n_dynamic_rows(gi)) {
         return "";
     }
-    return cfg->fps_limit ? "Dynamic resolution aims for this" : "Dynamic resolution needs a limit";
+    return cfg->fps_limit ? O2N_MSG("fps_target", "Dynamic resolution aims for this") : O2N_MSG("fps_needs_limit", "Dynamic resolution needs a limit");
 }
 
 void o2n_config_prune_options(O2nConfig *cfg, const O2nGameInfo *gi)
@@ -584,7 +596,7 @@ void o2n_texture_set(O2nConfig *cfg, uint32_t choice)
 void o2n_texture_value(uint32_t choice, char *out, size_t outsz)
 {
     if (!choice || choice > O2N_TEXTURE_SIZE_COUNT) {
-        o2n_strlcpy(out, "Full", outsz);
+        o2n_strlcpy(out, O2N_MSG("full", "Full"), outsz);
     } else {
         o2n_snprintf(out, outsz, "%u", o2n_texture_sizes[choice - 1]);
     }
@@ -593,6 +605,6 @@ void o2n_texture_value(uint32_t choice, char *out, size_t outsz)
 void o2n_texture_note(const O2nConfig *cfg, char *out, size_t outsz)
 {
     o2n_strlcpy(out,
-                cfg->texture_size ? "Less memory, blurrier textures" : "",
+                cfg->texture_size ? O2N_MSG("less_memory", "Less memory, blurrier textures") : "",
                 outsz);
 }
