@@ -151,7 +151,7 @@ jobs:
   release:
     # Only for a tag, and only as a draft.
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, appimage]
+    needs: [switch, linux, appimage]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
@@ -171,6 +171,10 @@ jobs:
         with:
           name: appimage-linux-x86_64
           path: appimage
+      - uses: actions/download-artifact@v8
+        with:
+          name: switch
+          path: switch-assets
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -178,8 +182,10 @@ jobs:
           mkdir dist
           cp parts/*.zip dist/
           cp appimage/*.AppImage dist/
+          test -s switch-assets/build/Ounce2NX.nro
+          cp switch-assets/build/Ounce2NX.nro dist/Ounce2NX.nro
           # The sums of exactly these files (each system's job wrote its own).
-          (cd dist && sha256sum *.zip *.AppImage > SHA256SUMS)
+          (cd dist && sha256sum *.zip *.AppImage Ounce2NX.nro > SHA256SUMS)
           # The version's list in CHANGELOG.md; without one, no release.
           ./scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
