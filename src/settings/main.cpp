@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 
 #include "games.hpp"
 #include "kit.hpp"
@@ -62,7 +63,26 @@ int main(int argc, char* argv[])
     }
     o2n::ui::loadGames();
 
-    brls::Platform::APP_LOCALE_DEFAULT = brls::LOCALE_EN_US;
+    // The Switch wrapper initializes set before main. Use only bundled locales
+    // so users with other system languages get the complete English UI.
+    const char* requested = std::getenv("O2N_UI_LANG");
+#ifdef __SWITCH__
+    u64 code = 0;
+    char language[sizeof(code) + 1] = {};
+    if (!requested && R_SUCCEEDED(setGetSystemLanguage(&code))) {
+        std::memcpy(language, &code, sizeof(code));
+        requested = language;
+    }
+#else
+    if (!requested) requested = std::getenv("LC_ALL");
+    if (!requested || !*requested) requested = std::getenv("LC_MESSAGES");
+    if (!requested || !*requested) requested = std::getenv("LANG");
+#endif
+    const std::string_view locale = requested ? requested : "";
+    const bool simplified = locale == "zh" || locale.substr(0, 7) == "zh-Hans" ||
+                            locale.substr(0, 5) == "zh-CN" || locale.substr(0, 5) == "zh_CN" ||
+                            locale.substr(0, 5) == "zh-SG" || locale.substr(0, 5) == "zh_SG";
+    brls::Platform::APP_LOCALE_DEFAULT = simplified ? brls::LOCALE_ZH_HANS : brls::LOCALE_EN_US;
     if (!brls::Application::init()) {
         brls::Logger::error("borealis did not start");
         return EXIT_FAILURE;

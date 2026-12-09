@@ -1,6 +1,7 @@
 // The window: a sidebar with the pages (Games, Setup, Console, Activity,
 // Settings) and the page shown beside it. The sidebar stays; a page exists
 // only while it is shown and draws from the tasks.
+#include "i18n.hpp"
 #include "desk.hpp"
 #include "engine.hpp"
 #include "screens.hpp"
@@ -113,11 +114,11 @@ class Shell : public brls::Box
             const char* label;
         };
         const Item items[] = {
-            { glyph::GAMES, "Games" },
-            { glyph::SETUP, "Setup" },
-            { glyph::CONSOLE, "Console" },
-            { glyph::ACTIVITY, "Activity" },
-            { glyph::SETTINGS, "Settings" },
+            { glyph::GAMES, i18n::tr(i18n::Message::Games) },
+            { glyph::SETUP, i18n::tr(i18n::Message::Setup) },
+            { glyph::CONSOLE, i18n::tr(i18n::Message::Console) },
+            { glyph::ACTIVITY, i18n::tr(i18n::Message::Activity) },
+            { glyph::SETTINGS, i18n::tr(i18n::Message::Settings) },
         };
         for (int i = 0; i < (int)(sizeof(items) / sizeof(items[0])); i++) {
             auto n   = new NavItem(items[i].glyph, items[i].label, [i] { goTo((Screen)i); });
@@ -211,9 +212,9 @@ class Shell : public brls::Box
         repoPath->setPath(repo);
         const json::Value& h = hello();
         if (repo.empty()) {
-            repoNote->setText("No checkout chosen");
+            repoNote->setText(i18n::tr(i18n::Message::NoCheckoutChosen));
         } else if (!h["commit"].str().empty()) {
-            repoNote->setText("Commit " + h["commit"].str().substr(0, 12));
+            repoNote->setText(i18n::tr(i18n::Message::Commit) + h["commit"].str().substr(0, 12));
         } else {
             repoNote->setText("");
         }
@@ -303,10 +304,9 @@ void goTo(Screen s)
 void askTrust(const std::string& path, std::function<void()> then)
 {
     std::string from = checkoutSource(path);
-    desk::confirm("Use this download?",
-                  from + "\n\nIts scripts run on this computer, with your keyset's path and "
-                         "your console's login. Use it only if you trust where it came from.",
-                  "Use it",
+    desk::confirm(i18n::tr(i18n::Message::UseThisDownload),
+                  from + "\n\n" + i18n::tr(i18n::Message::CheckoutTrustBody),
+                  i18n::tr(i18n::Message::UseIt),
                   [path, then] {
                       trustCheckout(path);
                       if (then) {
@@ -367,9 +367,9 @@ bool useRepo(const std::string& path, std::string& why, std::function<void()> af
     // Switching stops what runs for the checkout now: ask first.
     std::vector<std::string> work = runningWork();
     if (!work.empty()) {
-        desk::confirm("Switch the checkout?",
-                      joinAnd(work) + " would stop.",
-                      "Stop and switch", go, true);
+        desk::confirm(i18n::tr(i18n::Message::SwitchTheCheckout),
+                      joinAnd(work) + i18n::tr(i18n::Message::WouldStop),
+                      i18n::tr(i18n::Message::StopAndSwitch), go, true);
         return true;
     }
     go();

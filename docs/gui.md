@@ -92,3 +92,12 @@ shader translator with its own .NET runtime. The release workflow
 AppImage there and on Debian, Fedora and Arch Linux. It runs for a pushed
 `v*` tag (a draft release) and by hand. See
 [building.md](building.md#release-builds).
+
+## Interface language
+
+The desktop app follows the system language for the translated UI. You can
+override it with `O2N_GUI_LANGUAGE=zh-CN` or `O2N_GUI_LANGUAGE=en-US`.
+Simplified Chinese covers navigation, setup, console, activity and settings
+controls. Game-specific screens and engine diagnostics still use English.
+If Chinese glyphs render as boxes on Linux, install a CJK system font such
+as Noto Sans CJK.

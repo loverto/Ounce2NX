@@ -32,3 +32,10 @@ it. Keep the wording short and plain: a title of a few words, a note of one
 sentence that says what the choice does, and nothing a value already says.
 A new setting is added to `include/o2n/config.h`, `game_tab.cpp` and
 `config/settings.ini.example` together.
+
+The settings app follows the Switch system language for Simplified Chinese
+and falls back to English for other languages. On a desktop settings build
+use `O2N_UI_LANG=zh-CN` to exercise the translated pages.
+The common settings-model diagnostics and game profile labels are not
+translated by these catalogs. Keep the locale files under `res/i18n/` in sync
+when adding a message, and keep placeholders in the same order.

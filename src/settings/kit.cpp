@@ -1,4 +1,5 @@
 #include "kit.hpp"
+#include <borealis/core/i18n.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -341,7 +342,7 @@ void toast(const std::string& message)
 void alert(const std::string& title, const std::string& message)
 {
     auto d = new brls::Dialog(title.empty() ? message : title + "\n\n" + message);
-    d->addButton("OK", [] {});
+    d->addButton(brls::getStr("hints/ok"), [] {});
     d->open();
 }
 
@@ -349,7 +350,7 @@ void confirm(const std::string& message, const std::string& yes, std::function<v
              bool destructive)
 {
     auto d = new brls::Dialog(message);
-    d->addButton("Cancel", [] {});
+    d->addButton(brls::getStr("hints/cancel"), [] {});
     d->addButton(yes, [onYes] { onYes(); });
     (void)destructive;
     d->open();

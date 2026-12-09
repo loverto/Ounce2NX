@@ -3,6 +3,7 @@
 #include <fstream>
 #include <memory>
 
+#include "i18n.hpp"
 #include "desk.hpp"
 #include "engine.hpp"
 #include "pick.hpp"
@@ -41,7 +42,7 @@ class LogTab : public brls::Box
         Page p = page(true);
         p.root->setGrow(1);
         addView(p.root);
-        PageHead h = pageHead(p.header, "Activity");
+        PageHead h = pageHead(p.header, i18n::tr(i18n::Message::Activity));
         // Where the log went, beside the buttons (nothing moves).
         saved = new StatusLine();
         saved->setWidth(320);
@@ -52,8 +53,8 @@ class LogTab : public brls::Box
         h.actions->setMinWidth(0);
         h.title->setShrink(0);
         h.actions->addView(saved);
-        auto save = button("Save…", Kind::Secondary, [this] {
-            pickSaveFile("Save the activity", "ounce2nx-activity.txt", [this, a = alive](const std::string& f) {
+        auto save = button(i18n::tr(i18n::Message::Save), Kind::Secondary, [this] {
+            pickSaveFile(i18n::tr(i18n::Message::SaveTheActivity), "ounce2nx-activity.txt", [this, a = alive](const std::string& f) {
                 if (f.empty()) {
                     return;
                 }
@@ -63,17 +64,17 @@ class LogTab : public brls::Box
                         << l.text << "\n";
                 }
                 if (*a) { // the page may be gone (a tab change while the dialog was open)
-                    saved->setText(out ? "Saved to " + homeShort(f) : "Could not write " + homeShort(f),
+                    saved->setText(out ? i18n::tr(i18n::Message::SavedTo) + homeShort(f) : i18n::tr(i18n::Message::CouldNotWrite) + homeShort(f),
                                    out ? color::text3() : color::bad());
                 }
             });
         });
         h.actions->addView(save);
-        auto clr = button("Clear", Kind::Secondary, [] { clearLog(); });
+        auto clr = button(i18n::tr(i18n::Message::Clear), Kind::Secondary, [] { clearLog(); });
         clr->setMarginLeft(gap::s);
         h.actions->addView(clr);
         auto box = panel();
-        empty = text("Nothing yet.", size::body, color::text3());
+        empty = text(i18n::tr(i18n::Message::NothingYet), size::body, color::text3());
         box->addView(empty);
         lines = vbox();
         box->addView(lines);

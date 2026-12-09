@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 
+#include "i18n.hpp"
 #include "desk.hpp"
 #include "engine.hpp"
 #include "screens.hpp"
@@ -63,33 +64,33 @@ class SettingsTab : public brls::Box
         Page p = page();
         p.root->setGrow(1);
         addView(p.root);
-        pageHead(p.header, "Settings");
+        pageHead(p.header, i18n::tr(i18n::Message::Settings));
 
-        auto t = heading("Shader packs");
+        auto t = heading(i18n::tr(i18n::Message::ShaderPacks));
         t->setMarginBottom(gap::m);
         p.column->addView(t);
         auto c = panel();
 
         int most = cpuThreads();
-        threads  = numberRow(c, "Threads", std::to_string(defaultThreads()), "", &settings().threads,
-                             1, most, "1 to " + std::to_string(most));
-        memory   = numberRow(c, "Memory", "Auto", "GiB", &settings().memory, 1, 4096, "Whole GiB");
+        threads  = numberRow(c, i18n::tr(i18n::Message::Threads), std::to_string(defaultThreads()), "", &settings().threads,
+                             1, most, i18n::tr(i18n::Message::OneTo) + std::to_string(most));
+        memory   = numberRow(c, i18n::tr(i18n::Message::Memory), i18n::tr(i18n::Message::Auto), "GiB", &settings().memory, 1, 4096, i18n::tr(i18n::Message::WholeGib));
 
-        bestOfTwo = new Segmented({ "On", "Off" }, settings().bestOfTwo == "on" ? 0 : 1, [](int i) {
+        bestOfTwo = new Segmented({ i18n::tr(i18n::Message::On), i18n::tr(i18n::Message::Off) }, settings().bestOfTwo == "on" ? 0 : 1, [](int i) {
             settings().bestOfTwo = i == 0 ? "on" : "";
             saveSettings();
         });
-        c->addView(formRow("Best of two", bestOfTwo));
+        c->addView(formRow(i18n::tr(i18n::Message::BestOfTwo), bestOfTwo));
 
         // Full pack: a rebuild writes the whole pack again (less room on the
         // card, a longer copy). Fix pack: only the changed shaders, in a
         // file beside the pack that alone is copied.
-        rebuilds = new Segmented({ "Full pack", "Fix pack" }, settings().fixPack == "on" ? 1 : 0,
+        rebuilds = new Segmented({ i18n::tr(i18n::Message::FullPack), i18n::tr(i18n::Message::FixPack) }, settings().fixPack == "on" ? 1 : 0,
                                  [](int i) {
                                      settings().fixPack = i == 1 ? "on" : "";
                                      saveSettings();
                                  });
-        c->addView(formRow("Rebuilds", rebuilds));
+        c->addView(formRow(i18n::tr(i18n::Message::Rebuilds), rebuilds));
         p.column->addView(c);
     }
 
