@@ -4,6 +4,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import runpy
 from string import Formatter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,3 +69,17 @@ for k, v in model_refs.items():
     assert en[f"settings_model/{k}"] == v, (k, v)
 refs.update(f"settings_model/{k}" for k in model_refs)
 assert set(en) == refs, (set(en) - refs, refs - set(en))
+
+
+# The lookup uses the original profile fragments as JSON keys, so existing
+# installations are localized without rewriting the user's game.ini.
+profile_texts = runpy.run_path(str(ROOT / "scripts/settings-profile-text.py"))["profile_texts"]
+profile = set(profile_texts())
+for lang in sorted(LOCALES):
+    p = RES / lang / "o2n_profile.json"
+    translations = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    assert set(translations) == profile, (lang, sorted(set(translations) ^ profile))
+    for k, v in translations.items():
+        assert isinstance(v, str) and v.strip() and not any(c in v for c in "\ufffd\u2581"), (lang, k)
+        assert re.findall(r"[0-9]+", k) == re.findall(r"[0-9]+", v), (lang, k)
+print(f"o2n_profile: {len(profile)} messages × {len(LOCALES)} locales")

@@ -7,7 +7,8 @@
    can show each state:
      O2N_SD_ROOT      the Ounce2NX folder (default ./sd)
      O2N_UI_APP_TID   a running application's program ID (hex)
-     O2N_UI_ICON      "same" or "different": the icon comparison */
+     O2N_UI_ICON      "same" or "different": the icon comparison
+     O2N_UI_ERROR     service result for end-game and clear-cache tests (hex) */
 
 const char *o2n_ui_root(void)
 {
@@ -27,9 +28,17 @@ void o2n_ui_running_app(O2nUiApp *out)
     }
 }
 
+static uint32_t fixture_result(void)
+{
+    const char *s = getenv("O2N_UI_ERROR");
+    return s ? (uint32_t)strtoul(s, NULL, 16) : 0;
+}
+
 uint32_t o2n_ui_end_app(uint64_t pid)
 {
     (void)pid;
+    uint32_t rc = fixture_result();
+    if (rc) return rc;
     unsetenv("O2N_UI_APP_TID");
     return 0;
 }
@@ -47,5 +56,5 @@ uint32_t o2n_ui_icon_compare(uint64_t tid, O2nUiIcon *out)
 
 uint32_t o2n_ui_icon_cache_clear(void)
 {
-    return 0;
+    return fixture_result();
 }

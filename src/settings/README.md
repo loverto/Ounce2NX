@@ -38,6 +38,14 @@ Spanish, Italian, Dutch, Portuguese, Russian, Japanese, Korean, and both
 Simplified and Traditional Chinese. Regional OS codes select the corresponding
 catalog; unknown languages fall back to English. On a desktop settings build,
 use e.g. `O2N_UI_LANG=zh-TW` to exercise another locale.
-The lower-level diagnostic output, external game profile text and logs retain their
-source wording. Keep the locale files under `res/i18n/` in sync
+All built-in screens and dialogs, including the last-run status and the three bundled game profiles, use the catalogs. Game names, paths, raw logs and custom profile strings retain their source wording. Keep the locale files under `res/i18n/` in sync
 when adding a message. The NRO build checks catalog coverage and placeholders.
+
+Run the desktop page walkthrough after building the desktop Settings app:
+
+```sh
+python3 scripts/test-settings-pages.py
+```
+
+It uses Xvfb, temporary game metadata, and scripted controller actions.
+This is not a substitute for verifying fonts and layout on the console.

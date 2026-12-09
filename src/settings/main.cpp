@@ -101,5 +101,5 @@ int main(int argc, char* argv[])
 
     while (brls::Application::mainLoop()) {
     }
-    return EXIT_SUCCESS;
+    return o2n::ui::script::passed() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

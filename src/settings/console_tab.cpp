@@ -1,6 +1,7 @@
 // The System tab: the last run, what is running (and ending it), and the
 // HOME menu's icon cache. Also the About tab and the tab shown without games.
 #include <cstdio>
+#include <string_view>
 
 #include "games.hpp"
 #include "kit.hpp"
@@ -16,6 +17,23 @@ std::string code(uint32_t rc)
     char t[16];
     std::snprintf(t, sizeof(t), "0x%x", rc);
     return t;
+}
+
+std::string runStatus(std::string_view summary)
+{
+    auto begins = [&](std::string_view prefix) { return summary.substr(0, prefix.size()) == prefix; };
+    if (begins("Boot failed:")) return brls::getStr("o2n_settings/console_tab/run_boot_failed");
+    if (begins("Game ran and stopped:")) return brls::getStr("o2n_settings/console_tab/run_stopped");
+    if (begins("Game entered but")) return brls::getStr("o2n_settings/console_tab/run_incomplete");
+    if (begins("Could not start the game thread")) return brls::getStr("o2n_settings/console_tab/run_thread_failed");
+    if (begins("The Ounce2NX runtime itself crashed")) return brls::getStr("o2n_settings/console_tab/run_crashed");
+    if (begins("Self-test passed") || begins("Map test passed"))
+        return brls::getStr("o2n_settings/console_tab/run_test_passed");
+    if (begins("Self-test failed") || begins("Stopped in the "))
+        return brls::getStr("o2n_settings/console_tab/run_test_failed");
+    if (begins("Lazy memory ready"))
+        return brls::getStr("o2n_settings/console_tab/run_memory_ready");
+    return brls::getStr("o2n_settings/console_tab/run_report");
 }
 
 class ConsoleTab : public Page
@@ -46,6 +64,7 @@ class ConsoleTab : public Page
     {
         auto c = card();
         lastLine = text("", 19);
+        lastLine->setIsWrapping(true);
         c->addView(lastLine);
         lastLog = note("", 16);
         lastLog->setMarginTop(4);
@@ -63,7 +82,8 @@ class ConsoleTab : public Page
             lastLog->setVisibility(brls::Visibility::GONE);
             return;
         }
-        lastLine->setText(game.empty() ? s : game + ": " + s);
+        const auto status = runStatus(s);
+        lastLine->setText(game.empty() ? status : game + ": " + status);
         lastLog->setText(brls::getStr("o2n_settings/console_tab/log_path") + dir + "/last.log");
         lastLog->setVisibility(brls::Visibility::VISIBLE);
     }
@@ -86,7 +106,7 @@ class ConsoleTab : public Page
                 }
             }, true);
         });
-        b->setWidth(240);
+        b->setWidth(304);
         buttons->addView(b);
         c->addView(buttons);
         return c;
@@ -109,14 +129,14 @@ class ConsoleTab : public Page
         auto buttons = row();
         buttons->setMarginTop(16);
         appEnd = button(brls::getStr("o2n_settings/console_tab/end_game"), ButtonKind::Danger, [this] { endGame(); });
-        appEnd->setWidth(240);
+        appEnd->setWidth(304);
         appEnd->setMarginRight(16);
         buttons->addView(appEnd);
         appRefresh = button(brls::getStr("o2n_settings/console_tab/refresh"), ButtonKind::Plain, [this] {
             refreshApp();
             fillApp();
         });
-        appRefresh->setWidth(240);
+        appRefresh->setWidth(304);
         buttons->addView(appRefresh);
         appCard->addView(buttons);
     }
@@ -156,7 +176,7 @@ class ConsoleTab : public Page
                     uint32_t rc = o2n_ui_end_app(runningApp().pid);
                     refreshApp();
                     if (rc) {
-                        alert(brls::getStr("o2n_settings/console_tab/end_failed"), "pm:shell answered " + code(rc) + ".");
+                        alert(brls::getStr("o2n_settings/console_tab/end_failed"), brls::getStr("o2n_settings/console_tab/service_error", "pm:shell", code(rc)));
                     } else {
                         toast(brls::getStr("o2n_settings/console_tab/ended"));
                     }
@@ -173,7 +193,7 @@ class ConsoleTab : public Page
         auto buttons = row();
         buttons->setMarginTop(14);
         auto b = button(brls::getStr("o2n_settings/console_tab/check_icons"), ButtonKind::Plain, [] { checkIcons(); });
-        b->setWidth(240);
+        b->setWidth(304);
         buttons->addView(b);
         c->addView(buttons);
         return c;
@@ -205,7 +225,7 @@ class ConsoleTab : public Page
                 brls::getStr("o2n_settings/console_tab/empty_cache"), [] {
                     uint32_t rc = o2n_ui_icon_cache_clear();
                     if (rc) {
-                        alert(brls::getStr("o2n_settings/console_tab/empty_failed"), "ns answered " + code(rc) + ".");
+                        alert(brls::getStr("o2n_settings/console_tab/empty_failed"), brls::getStr("o2n_settings/console_tab/service_error", "ns", code(rc)));
                     } else {
                         alert(brls::getStr("o2n_settings/console_tab/emptied"), brls::getStr("o2n_settings/console_tab/restart_icons"));
                     }

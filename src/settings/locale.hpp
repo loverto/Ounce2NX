@@ -5,6 +5,7 @@
 
 namespace o2n::ui
 {
+std::string profileText(std::string_view source);
 // The 18 libnx language codes map to the 12 Switch language families. Keep
 // region variants on the same complete catalog except the two Chinese scripts.
 inline std::string_view settingsLocale(std::string_view requested)

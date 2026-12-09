@@ -6,6 +6,10 @@
 //   press a|b|x|y|l|r|plus|minus|up|down|left|right [count]
 //   shot <name>
 //   focus             log the focused view and its title
+//   tab <index>       open a tab (includes any sidebar separator)
+//   click <text>      activate a visible button or detail cell with this label
+//   expect <text>     check the current activity for visible text
+//   absent <text>     check the current activity does not contain this text
 //   quit
 #include "script.hpp"
 
@@ -30,6 +34,7 @@ namespace
 {
 std::deque<std::string> g_lines;
 double g_resume = 0;
+bool g_passed = true;
 
 double nowMs()
 {
@@ -81,9 +86,35 @@ void shot(const std::string& name)
     brls::Logger::info("script: shot {}", path);
 }
 
+brls::View* findView(brls::View* root, const std::function<bool(brls::View*)>& test)
+{
+    if (!root || root->getVisibility() != brls::Visibility::VISIBLE) return nullptr;
+    if (test(root)) return root;
+    if (auto box = dynamic_cast<brls::Box*>(root)) {
+        for (auto* child : box->getChildren()) {
+            if (auto* match = findView(child, test)) return match;
+        }
+    }
+    return nullptr;
+}
+
+void failed(const std::string& command, const std::string& arg, brls::View* root)
+{
+    g_passed = false;
+    brls::Logger::error("script: {} failed for {}", command, arg);
+    findView(root, [](brls::View* view) {
+        if (auto* label = dynamic_cast<brls::Label*>(view))
+            brls::Logger::info("script: visible [{}]", label->getFullText());
+        return false;
+    });
+    brls::Application::quit();
+}
+
 void step()
 {
-    if (g_lines.empty() || nowMs() < g_resume) {
+    // A dialog transition blocks controller input. Time alone is not enough
+    // on a slow software renderer, where fewer animation frames may run.
+    if (g_lines.empty() || nowMs() < g_resume || brls::Application::isInputBlocks()) {
         return;
     }
     std::string line = g_lines.front();
@@ -115,6 +146,34 @@ void step()
         g_resume = nowMs() + (count > 1 ? 180 : 350);
     } else if (cmd == "shot") {
         shot(arg);
+    } else if (cmd == "tab" || cmd == "click" || cmd == "expect" || cmd == "absent") {
+        auto stack = brls::Application::getActivitiesStack();
+        auto* root = stack.empty() ? nullptr : stack.back()->getContentView();
+        if (cmd == "tab") {
+            auto* tabs = dynamic_cast<brls::TabFrame*>(findView(root, [](brls::View* v) {
+                return dynamic_cast<brls::TabFrame*>(v) != nullptr;
+            }));
+            if (!tabs) return failed(cmd, arg, root);
+            tabs->focusTab(std::atoi(arg.c_str()));
+            g_resume = nowMs() + 450;
+        } else if (cmd == "click") {
+            auto* view = findView(root, [&](brls::View* v) {
+                if (auto* b = dynamic_cast<brls::Button*>(v)) return b->getText() == arg;
+                if (auto* c = dynamic_cast<brls::DetailCell*>(v)) return c->title->getFullText() == arg;
+                return false;
+            });
+            if (!view) return failed(cmd, arg, root);
+            brls::Application::giveFocus(view);
+            brls::Application::onControllerButtonPressed(brls::BUTTON_A, false);
+            g_resume = nowMs() + 480;
+        } else {
+            bool present = findView(root, [&](brls::View* v) {
+                auto* l = dynamic_cast<brls::Label*>(v);
+                return l && l->getFullText().find(arg) != std::string::npos;
+            });
+            if (present != (cmd == "expect")) return failed(cmd, arg, root);
+            brls::Logger::info("script: {} passed [{}]", cmd, arg);
+        }
     } else if (cmd == "focus") {
         brls::View* v = brls::Application::getCurrentFocus();
         std::string what = v ? v->describe() : "(none)";
@@ -146,7 +205,15 @@ void start()
         brls::Application::getRunLoopEvent()->subscribe([] { step(); });
     }
 }
+bool passed()
+{
+    return g_passed;
+}
 #else
+bool passed()
+{
+    return true;
+}
 void start()
 {
 }

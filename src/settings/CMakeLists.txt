@@ -85,6 +85,7 @@ set(O2N_RES_STAMP "${CMAKE_BINARY_DIR}/resources.stamp")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 file(GLOB O2N_LICENSE_TEXTS CONFIGURE_DEPENDS "${O2N_ROOT}/third_party/licenses/*.txt")
 list(APPEND O2N_LICENSE_TEXTS "${O2N_ROOT}/scripts/collect-licenses.py")
+file(GLOB_RECURSE O2N_PROFILES CONFIGURE_DEPENDS "${O2N_ROOT}/games/*/patches/*.ini" "${O2N_ROOT}/games/*/profile.ini")
 set(O2N_LOCALE_CHECK "${O2N_ROOT}/scripts/check-settings-locales.py")
 set(O2N_RES_COMMANDS
     COMMAND "${Python3_EXECUTABLE}" -I "${O2N_LOCALE_CHECK}"
@@ -107,7 +108,8 @@ add_custom_command(OUTPUT "${O2N_RES_STAMP}"
     ${O2N_RES_COMMANDS}
     COMMAND ${CMAKE_COMMAND} -E touch "${O2N_RES_STAMP}"
     DEPENDS ${O2N_OWN_RES} ${O2N_LICENSE_TEXTS} "${O2N_LOCALE_CHECK}"
-        "${O2N_ROOT}/src/common/settings_model.c"
+        "${O2N_ROOT}/src/common/settings_model.c" "${O2N_ROOT}/scripts/settings-profile-text.py"
+        ${O2N_PROFILES}
         console_tab.cpp game_tab.cpp remove_page.cpp model_locale.cpp
     COMMENT "Assembling the settings app's resources")
 add_custom_target(o2n_settings_resources DEPENDS "${O2N_RES_STAMP}")

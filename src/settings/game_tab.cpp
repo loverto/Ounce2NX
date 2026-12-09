@@ -8,6 +8,7 @@
 
 #include "games.hpp"
 #include "kit.hpp"
+#include "locale.hpp"
 #include <borealis/core/i18n.hpp>
 #include "screens.hpp"
 
@@ -22,15 +23,6 @@ namespace o2n::ui
 {
 namespace
 {
-std::string titleCase(const char* s)
-{
-    std::string r = s ? s : "";
-    if (!r.empty() && r[0] >= 'a' && r[0] <= 'z') {
-        r[0] = (char)(r[0] - 'a' + 'A');
-    }
-    return r;
-}
-
 // Choices of the log, trace and start rows, in the order of their values
 // in settings.ini (o2n_level_name and the others).
 class GameTab : public Page
@@ -196,7 +188,7 @@ class GameTab : public Page
         const O2nOptionRow* row = &rows[r];
         if (!row->group) {
             auto cell = new brls::BooleanCell();
-            cell->init(title, o2n_option_row_choice(gi, &cfg, row) != 0, [this, row](bool on) {
+            cell->init(profileText(title), o2n_option_row_choice(gi, &cfg, row) != 0, [this, row](bool on) {
                 if (!o2n_option_row_set(gi, &cfg, row, on ? 1 : 0)) {
                     noRoom();
                 }
@@ -207,11 +199,11 @@ class GameTab : public Page
                 cell->setOn(o2n_option_row_choice(gi, &cfg, row) != 0, false);
                 char n[256];
                 o2n_option_row_note(gi, &cfg, row, n, sizeof(n));
-                setNote(s, n);
+                setNote(s, profileText(n));
             };
         } else {
             auto cell = new brls::SelectorCell();
-            cell->init(title, choices(row), o2n_option_row_choice(gi, &cfg, row), [this, row](int c) {
+            cell->init(profileText(title), choices(row), o2n_option_row_choice(gi, &cfg, row), [this, row](int c) {
                 if (!o2n_option_row_set(gi, &cfg, row, c)) {
                     noRoom();
                 }
@@ -223,7 +215,7 @@ class GameTab : public Page
                 cell->setSelection(o2n_option_row_choice(gi, &cfg, row), true);
                 char n[256];
                 o2n_option_row_note(gi, &cfg, row, n, sizeof(n));
-                setNote(s, n);
+                setNote(s, profileText(n));
             };
         }
         addSetting(content, s);
@@ -235,7 +227,7 @@ class GameTab : public Page
         for (uint32_t c = 0; c < o2n_option_row_choices(row); c++) {
             char t[64];
             o2n_option_row_value(gi, &cfg, row, (int)c, t, sizeof(t));
-            v.push_back(t);
+            v.push_back(profileText(t));
         }
         return v;
     }
@@ -283,7 +275,7 @@ class GameTab : public Page
             cell->setDetailTextColor(off ? color::warn() : color::accent());
             char n[256];
             about(n, sizeof(n));
-            setNote(s, n, off ? color::warn() : color::secondary());
+            setNote(s, profileText(n), off ? color::warn() : color::secondary());
         };
         addSetting(content, s);
     }
@@ -316,7 +308,7 @@ class GameTab : public Page
         for (uint32_t i = 0; i < o2n_upscale_choices(gi); i++) {
             char t[64];
             o2n_upscale_value(gi, i, t, sizeof(t));
-            v.push_back(t);
+            v.push_back(profileText(t));
         }
         addGraphicsRow(
             brls::getStr("o2n_settings/game_tab/upscale"), v, [this] { return (int)o2n_upscale_choice(gi, &cfg); },
@@ -418,11 +410,9 @@ class GameTab : public Page
 
     void addTrace(const std::string& title, O2nTraceMode* mode)
     {
-        std::vector<std::string> v;
-        for (int m = 0; m < 3; m++) {
-            v.push_back(titleCase(o2n_trace_name((O2nTraceMode)m)));
-        }
-        addSelector(title, v, [mode] { return (int)*mode; },
+        addSelector(title, {brls::getStr("o2n_settings/game_tab/off"),
+                            brls::getStr("o2n_settings/game_tab/trace_first"),
+                            brls::getStr("o2n_settings/game_tab/trace_all")}, [mode] { return (int)*mode; },
                     [mode](int i) { *mode = (O2nTraceMode)i; },
                     [] {
                         return std::string(brls::getStr("o2n_settings/game_tab/trace_hint"));
@@ -460,7 +450,12 @@ class GameTab : public Page
         static O2nDump d;
         std::string lines = brls::getStr("o2n_settings/game_tab/folder") + g.folder;
         if (o2n_dump_discover(g.dir().c_str(), &d, err, sizeof(err)) != 0) {
-            lines += std::string(brls::getStr("o2n_settings/game_tab/game_files")) + err;
+            brls::Logger::debug("dump discovery: {}", err);
+            lines += brls::getStr("o2n_settings/game_tab/game_files") +
+                     (d.exefs[0] == 0 || d.module_count == 0
+                         ? brls::getStr("o2n_settings/game_tab/dump_no_main")
+                         : !d.has_npdm ? brls::getStr("o2n_settings/game_tab/dump_no_npdm")
+                                      : brls::getStr("o2n_settings/game_tab/dump_no_rtld"));
         } else {
             lines += brls::getStr("o2n_settings/game_tab/exefs") + std::to_string(d.exefs_version) + brls::getStr("o2n_settings/game_tab/romfs") +
                      (d.romfs[0] ? brls::getStr("o2n_settings/game_tab/found") : brls::getStr("o2n_settings/game_tab/missing")) + brls::getStr("o2n_settings/game_tab/modules");
@@ -481,7 +476,9 @@ class GameTab : public Page
                 lines += brls::getStr("o2n_settings/game_tab/main_thread", npdm.main_priority,
                                       npdm.main_core, npdm.main_stack_size);
             } else {
-                lines += std::string("\nmain.npdm: ") + (n ? err : brls::getStr("o2n_settings/game_tab/cannot_read"));
+                if (n) brls::Logger::debug("NPDM: {}", err);
+                lines += std::string("\nmain.npdm: ") + (n ? brls::getStr("o2n_settings/game_tab/npdm_invalid")
+                                                       : brls::getStr("o2n_settings/game_tab/cannot_read"));
             }
         }
         c->addView(note(lines, 17));
@@ -509,7 +506,7 @@ class GameTab : public Page
                 },
                 true);
         });
-        b->setWidth(240);
+        b->setWidth(304);
         buttons->addView(b);
         c->addView(buttons);
         return c;
