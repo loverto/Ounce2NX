@@ -141,7 +141,9 @@ else()
 endif()
 add_executable(o2n-settings ${O2N_UI_SOURCES})
 add_dependencies(o2n-settings o2n_settings_resources)
-target_compile_definitions(o2n-settings PRIVATE O2N_UI_VERSION="${O2N_VERSION}")
+# Distribution revision for Settings only; the game runtime keeps O2N_VERSION.
+set(O2N_SETTINGS_VERSION "0.1.4.2")
+target_compile_definitions(o2n-settings PRIVATE O2N_UI_VERSION="${O2N_SETTINGS_VERSION}")
 target_compile_options(o2n-settings PRIVATE -ffunction-sections -fdata-sections -Wall
     -Wno-unused-parameter)
 target_link_libraries(o2n-settings PRIVATE borealis o2n_common)
@@ -151,7 +153,7 @@ else()
     set(O2N_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
     add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/Ounce2NX.nro"
         COMMAND ${NX_NACPTOOL_EXE} --create "Ounce2NX settings" "Ounce2NX contributors"
-                "${O2N_VERSION}" o2n-settings.nacp
+                "${O2N_SETTINGS_VERSION}" o2n-settings.nacp
         COMMAND ${NX_ELF2NRO_EXE} o2n-settings.elf Ounce2NX.nro --icon=${O2N_ICON}
                 --nacp=o2n-settings.nacp --romfsdir=${O2N_RES}
         DEPENDS o2n-settings "${O2N_RES_STAMP}" "${O2N_ICON}"
