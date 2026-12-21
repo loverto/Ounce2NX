@@ -9,7 +9,8 @@ A profile is a folder, games/<folder>/ in the repository:
                      read in name order, which is the order of the settings
                      app's rows
   local.ini          git-ignored: the paths on this machine (the dump's
-                     ExeFS, the icon, the shader and movie packs)
+                     ExeFS, the icon, the shader and movie packs, the DLC)
+                     and the player's choices
 
 A profile made for several updates of the game keeps what belongs to one
 update in versions/<version>/ (0: the base game): version.ini (its
@@ -31,22 +32,37 @@ PATCH_DIR = "patches"
 VERSIONS_DIR = "versions"  # versions/<version>/ of a profile of several updates
 VERSION_NAME = "version.ini"
 # The title keys a version's version.ini may hold (the others are shared).
-VERSION_TITLE_KEYS = ("module_id",)
+VERSION_TITLE_KEYS = ("module_id", "game_version")
 # games/local.ini.template: what local.ini holds, with comments; copied by
 # hand for a game already in games/, filled in by pack-game.py new.
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "games", LOCAL_NAME + ".template")
 # Only in profile.ini of a profile folder: make game reads them.
 TITLE_KEYS = ("name", "folder", "title_id", "version", "author", "display_version",
-              "save_size", "save_journal_size", "module_id")
-# Only in local.ini of a profile folder: paths on this machine, the
-# handheld clocks asked for on this console (game.ini's handheld_clocks) and
-# how the movies are re-encoded (the desktop app's Movies row).
-PATH_KEYS = ("exefs", "icon", "shader_pack", "movie_pack")
-CLOCKS = ("retail", "memory_1600", "system")  # the first is the default
+              "save_size", "save_journal_size", "save_size_max", "save_journal_size_max",
+              "module_id", "game_version", "experimental", "overclocking")
+# overclocking = required: the game needs the console overclocked to play
+# well (the desktop app lists such games apart); the default not_required.
+OVERCLOCKING = ("not_required", "required")
+# Read only by the shader pack build (tools/shaders/o2n_shbuild.py), never
+# written to the console's game.ini.
+SHADER_BUILD_KEYS = ("shader_host", "shader_image")
+# performance_profile = 0x<configuration> (game.ini): the default of the
+# game's Performance profile row in the settings app, the apm configuration
+# the runtime asks for in handheld mode (o2n_perf_profiles in
+# src/common/config.c). The first is the default, without the line.
+PERF_PROFILES = ("0x92220007", "0x92220008", "0x00020004", "0x00010000")
+# Only in local.ini of a profile folder: paths on this machine, how the
+# movies are re-encoded (the desktop app's Movies row) and the DLC the
+# player turned off (dlc_off: their IDs; scripts/sdftp.py push-dlc).
+PATH_KEYS = ("exefs", "icon", "shader_pack", "movie_pack", "dlc")
 MOVIE_DEFAULTS = {"movie_size": "1280x720", "movie_fps": "30"}
 MOVIE_MAX = (1280, 720)  # the largest movie_size (o2n_movies.py --max)
-LOCAL_KEYS = PATH_KEYS + ("handheld_clocks", "movie_size", "movie_fps")
+LOCAL_KEYS = PATH_KEYS + ("handheld_clocks", "movie_size", "movie_fps", "dlc_off")
+# Local keys older desktop apps wrote: still taken, no longer read (the app
+# always re-encodes to MOVIE_DEFAULTS; the settings app's Performance
+# profile row took the place of handheld_clocks).
+UNUSED_LOCAL_KEYS = ("handheld_clocks", "movie_size", "movie_fps")
 # Profile keys that are gone, and what replaced them; a line with one is
 # refused. The runtime refuses those a game.ini could carry too (k_gone in
 # src/common/config.c).
@@ -55,6 +71,19 @@ GONE_KEYS = {
     "gpu_compute_order": "the runtime no longer adds those barriers",
     "movie_max_rate": "the movie bitrate cap follows the chosen size and frame rate now",
 }
+
+
+def perf_profile_value(v):
+    """v as one of PERF_PROFILES (0x and eight hex digits), or None when it
+    names none of them."""
+    try:
+        n = int(v, 16) if v[:2].lower() == "0x" else None
+    except ValueError:
+        return None
+    for p in PERF_PROFILES:
+        if n == int(p, 16):
+            return p
+    return None
 
 
 def movie_problem(k, v):
@@ -100,6 +129,25 @@ def version_dir(path, version=None):
     v = chosen_version(path) if version is None else version
     folder = profile_folder(path)
     return None if v is None or not folder else os.path.join(folder, VERSIONS_DIR, str(v))
+
+
+def game_versions(path):
+    """The game's own name of each version the profile is made for
+    (game_version, such as 1.1.1), {version: name}; a version without one is
+    left out."""
+    out = {}
+    for v in versions(path) or [None]:
+        keys = {}
+        for _at, line in lines(path, v):
+            k, val = [x.strip() for x in line.split("=", 1)]
+            keys[k] = val.split(" #", 1)[0].strip()
+        try:
+            ver = int(keys.get("version", ""), 0)
+        except ValueError:
+            continue
+        if keys.get("game_version"):
+            out[ver] = keys["game_version"]
+    return out
 
 
 def local_exefs(path):
@@ -243,11 +291,20 @@ def lines(path, version=None):
                 raise ProfileError("%s: %s is %s: put it in %s next to %s (git-ignored)" %
                                    (at, k, "a path on this machine" if k in PATH_KEYS
                                     else "a choice for this console", LOCAL_NAME, PROFILE_NAME))
-            if k == "handheld_clocks":
+            if k == "experimental":
+                v = line.split("=", 1)[1].split(" #", 1)[0].strip().lower()
+                if v not in ("0", "1", "yes", "no", "true", "false", "on", "off"):
+                    raise ProfileError("%s: experimental must be 1 or 0" % at)
+            if k == "overclocking":
                 v = line.split("=", 1)[1].split(" #", 1)[0].strip()
-                if v not in CLOCKS:
-                    raise ProfileError("%s: handheld_clocks must be %s or %s" %
-                                       (at, ", ".join(CLOCKS[:-1]), CLOCKS[-1]))
+                if v not in OVERCLOCKING:
+                    raise ProfileError("%s: overclocking must be %s or %s" %
+                                       (at, OVERCLOCKING[0], OVERCLOCKING[1]))
+            if k == "performance_profile":
+                v = line.split("=", 1)[1].split(" #", 1)[0].strip()
+                if not perf_profile_value(v):
+                    raise ProfileError("%s: performance_profile must be %s or %s" %
+                                       (at, ", ".join(PERF_PROFILES[:-1]), PERF_PROFILES[-1]))
             if k in MOVIE_DEFAULTS:
                 problem = movie_problem(k, line.split("=", 1)[1].split(" #", 1)[0].strip())
                 if problem:

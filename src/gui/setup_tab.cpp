@@ -6,7 +6,6 @@
 #include <set>
 #include <vector>
 
-#include "i18n.hpp"
 #include "desk.hpp"
 #include "engine.hpp"
 #include "pick.hpp"
@@ -18,6 +17,9 @@ namespace o2n::gui
 namespace
 {
 using namespace o2n::desk;
+
+// A row's state icon; its texts and buttons start after it.
+constexpr float ROW_ICON = 18;
 
 struct Group
 {
@@ -47,15 +49,15 @@ const std::vector<Group>& groups()
 std::string checkWord(const std::string& s)
 {
     if (s == "ok") {
-        return i18n::tr(i18n::Message::Ready);
+        return "Ready";
     }
     if (s == "missing") {
-        return i18n::tr(i18n::Message::Missing);
+        return "Missing";
     }
     if (s == "warn") {
-        return i18n::tr(i18n::Message::Low);
+        return "Low";
     }
-    return i18n::tr(i18n::Message::NotInstalled);
+    return "Not installed";
 }
 
 NVGcolor checkColor(const std::string& s)
@@ -189,19 +191,19 @@ class SetupTab : public brls::Box
         p.root->setGrow(1);
         addView(p.root);
         brls::Box* col = p.column;
-        PageHead h = pageHead(p.header, i18n::tr(i18n::Message::Setup));
-        again      = button(i18n::tr(i18n::Message::Refresh), Kind::Secondary, [] { refreshDoctor(); });
+        PageHead h = pageHead(p.header, "Setup");
+        again      = button("Refresh", Kind::Secondary, [] { refreshDoctor(); });
         h.actions->addView(again);
 
         // --- the checkout ---
-        auto t1 = sectionTitle(i18n::tr(i18n::Message::Checkout));
+        auto t1 = sectionTitle("Checkout");
         t1->setMarginTop(0);
         col->addView(t1);
         auto c = panel();
         repo = pathField(
-            i18n::tr(i18n::Message::TheFolderOfAnOunce2nxClone),
+            "The folder of an Ounce2NX clone",
             [](std::function<void(const std::string&)> done) {
-                pickFolder(i18n::tr(i18n::Message::TheOunce2nxFolder), settings().repo, done);
+                pickFolder("The Ounce2NX folder", settings().repo, done);
             },
             [this, a = alive](const std::string& path) {
                 if (*a) {
@@ -226,7 +228,7 @@ class SetupTab : public brls::Box
         appNote = new StatusLine();
         appNote->setGrow(1);
         appLine->addView(appNote);
-        appUse = button(i18n::tr(i18n::Message::UseIt), Kind::Secondary, [] { useBundled(); });
+        appUse = button("Use it", Kind::Secondary, [] { useBundled(); });
         appUse->setMarginLeft(gap::m);
         appLine->addView(appUse);
         appBox->addView(appLine);
@@ -241,7 +243,7 @@ class SetupTab : public brls::Box
         head->setHeight(LINE_HEIGHT + 2);
         head->setMarginTop(gap::xxl);
         head->setMarginBottom(gap::m);
-        head->addView(heading(i18n::tr(i18n::Message::ThisComputer)));
+        head->addView(heading("This computer"));
         status = caption("");
         status->setMarginLeft(gap::m);
         head->addView(status);
@@ -297,12 +299,12 @@ class SetupTab : public brls::Box
             buildProblem->set(t.ran && !t.ok && !stopped ? &t : nullptr);
         }
         if (t.running) {
-            buildLine->setProgress(progressFraction(t), t.text.empty() ? i18n::tr(i18n::Message::Starting) : t.text);
+            buildLine->setProgress(progressFraction(t), t.text.empty() ? "Starting…" : t.text);
         } else {
-            std::string note = titles             ? i18n::tr(i18n::Message::WaitsForTheTitleBuild)
+            std::string note = titles             ? "Waits for the title build."
                                : !t.ran          ? ""
-                               : stopped         ? i18n::tr(i18n::Message::Stopped)
-                               : t.ok            ? i18n::tr(i18n::Message::Built)
+                               : stopped         ? "Stopped."
+                               : t.ok            ? "Built."
                                                  : "";
             buildLine->setText(note, t.ok && !titles ? color::ok() : color::text2());
         }
@@ -313,12 +315,14 @@ class SetupTab : public brls::Box
         auto b = vbox();
         b->setMarginTop(gap::s);
         b->setMarginBottom(gap::l);
+        // On the same left edge as the rows' own buttons (after their icon).
+        b->setMarginLeft(ROW_ICON + gap::m);
         auto row = hbox();
         row->setHeight(CONTROL_HEIGHT);
-        buildButton = button(i18n::tr(i18n::Message::BuildOunce2nx), Kind::Secondary,
+        buildButton = button("Build Ounce2NX", Kind::Secondary,
                              [] { startBuildApp(); });
         row->addView(buildButton);
-        buildStop = button(i18n::tr(i18n::Message::Stop), Kind::Danger, [] { stopTask("build-app"); });
+        buildStop = button("Stop", Kind::Danger, [] { stopTask("build-app"); });
         row->addView(buildStop);
         b->addView(row);
         buildLine = new StatusLine();
@@ -361,10 +365,10 @@ class SetupTab : public brls::Box
         }
         if (b.running) {
             appNote->setProgress(progressFraction(b),
-                                 b.text.empty() && b.total <= 0 ? i18n::tr(i18n::Message::SettingUpThisAppSVersion)
+                                 b.text.empty() && b.total <= 0 ? "Setting up this app's version…"
                                                                 : progressText(b));
         } else {
-            appNote->setText(i18n::tr(i18n::Message::ThisAppSVersionCommit) + commit.substr(0, 12) + ".",
+            appNote->setText("This app's version: commit " + commit.substr(0, 12) + ".",
                              color::text2());
         }
     }
@@ -377,7 +381,7 @@ class SetupTab : public brls::Box
         repoNote->setTextColor(color::text2());
         repo.browse->setKind(r.empty() ? Kind::Primary : Kind::Secondary);
         if (r.empty()) {
-            repoNote->setText(i18n::tr(i18n::Message::ChooseTheFolderOfAnOunce2nxCheckoutAGitClone));
+            repoNote->setText("Choose the folder of an Ounce2NX checkout (a git clone).");
             return;
         }
         const json::Value& h = hello();
@@ -385,7 +389,7 @@ class SetupTab : public brls::Box
             repoNote->setText("");
             return;
         }
-        std::string s       = i18n::tr(i18n::Message::Runtime) + h["version"].str("?");
+        std::string s       = "Runtime " + h["version"].str("?");
         const json::Value& src = h["source"];
         if (!src.isNull() && src["origin"].str() == "app") {
             std::string c = src["commit"].str();
@@ -406,17 +410,17 @@ class SetupTab : public brls::Box
     brls::View* actionFor(const std::string& id, const std::string& st)
     {
         if (id == "output") {
-            return folderActions(&settings().output, i18n::tr(i18n::Message::WhereTitlesAndShaderPacksGo));
+            return folderActions(&settings().output, "Where titles and shader packs go");
         }
         if ((id == "runtime" || id == "settings_app") && st != "ok" && canBuildApp()) {
-            auto b = button(i18n::tr(i18n::Message::BuildIt), Kind::Secondary, [] { startBuildApp(); });
+            auto b = button("Build it", Kind::Secondary, [] { startBuildApp(); });
             enable(b, !running("build-app") && !anyRunning("nsp:"));
             buildIts.push_back(b);
             return b;
         }
         if (id == "keys") {
-            return button(i18n::tr(i18n::Message::ChooseKeyset), Kind::Secondary, [] {
-                pickFile(i18n::tr(i18n::Message::YourConsoleSKeysetProdKeys), settings().keys, { "Keyset", "*.keys" },
+            return button("Choose keyset…", Kind::Secondary, [] {
+                pickFile("Your console's keyset (prod.keys)", settings().keys, { "Keyset", "*.keys" },
                          [](const std::string& p) {
                              if (!p.empty()) {
                                  settings().keys = p;
@@ -427,15 +431,15 @@ class SetupTab : public brls::Box
             });
         }
         if (id == "work") {
-            return folderActions(&settings().work, i18n::tr(i18n::Message::WhereShaderPacksAreBuilt));
+            return folderActions(&settings().work, "Where shader packs are built");
         }
         if (id == "shader_python" && st != "ok") {
-            return button(i18n::tr(i18n::Message::SetItUp), Kind::Secondary, [] {
+            return button("Set it up", Kind::Secondary, [] {
                 startTask("setup-python", { "setup-python" }, [](const Task&) { afterTools(); });
             });
         }
         if (id == "console" && st != "ok") {
-            return button(i18n::tr(i18n::Message::OpenConsole), Kind::Secondary, [] { goTo(Screen::Console); });
+            return button("Open Console", Kind::Secondary, [] { goTo(Screen::Console); });
         }
         return nullptr;
     }
@@ -447,7 +451,7 @@ class SetupTab : public brls::Box
         std::string detail = tidy(capital(c["detail"].str()));
         std::string fix    = tidy(sentence(c["fix"].str()));
         if (id == "console" && st != "ok") {
-            fix = i18n::tr(i18n::Message::EnterItUnderConsole);
+            fix = "Enter it under Console.";
         }
         const Task& sp = task("setup-python");
         bool busy      = id == "shader_python" && sp.running;
@@ -462,7 +466,7 @@ class SetupTab : public brls::Box
             row->setLineTop(1);
             row->setLineColor(color::line());
         }
-        auto icon = new Icon(busy ? glyph::BUSY : checkGlyph(st), 18,
+        auto icon = new Icon(busy ? glyph::BUSY : checkGlyph(st), ROW_ICON,
                              busy ? color::accent() : checkColor(st));
         icon->setMarginTop(1);
         row->addView(icon);
@@ -474,11 +478,15 @@ class SetupTab : public brls::Box
         auto top = hbox();
         top->addView(text(c["title"].str(id), size::body, color::text(), Face::SemiBold));
         top->addView(spacer());
-        top->addView(text(busy ? i18n::tr(i18n::Message::SettingUp) : checkWord(st), 13,
-                          busy ? color::accent() : checkColor(st)));
+        // A ready row shows it by its tick (its group says "Ready"); the
+        // others name their state, so they stand out.
+        if (busy || st != "ok") {
+            top->addView(text(busy ? "Setting up" : checkWord(st), 13,
+                              busy ? color::accent() : checkColor(st)));
+        }
         texts->addView(top);
         std::string shownDetail =
-            busy ? i18n::tr(i18n::Message::MakingTheExtractorSPythonAndFetchingItsPackages) : detail;
+            busy ? "Making the extractor's Python and fetching its packages." : detail;
         if (!shownDetail.empty()) {
             auto d = body(shownDetail);
             d->setFontSize(13);
@@ -509,7 +517,7 @@ class SetupTab : public brls::Box
     void failureCard(const Task& t)
     {
         auto c = panel();
-        c->addView(text(i18n::tr(i18n::Message::TheCheckCouldNotRun), size::lead, color::bad(), Face::SemiBold));
+        c->addView(text("The check could not run", size::lead, color::bad(), Face::SemiBold));
         auto e = new Problem();
         e->set(&t);
         e->setMarginTop(gap::s);
@@ -527,7 +535,7 @@ class SetupTab : public brls::Box
             c->addView(f.box);
         }
         if (t.code == "untrusted") {
-            auto ok = button(i18n::tr(i18n::Message::Confirm), Kind::Primary,
+            auto ok = button("Confirm…", Kind::Primary,
                              [] { askTrust(settings().repo, [] { afterTools(); }); });
             ok->setAlignSelf(brls::AlignSelf::FLEX_START);
             ok->setMarginTop(gap::m);
@@ -544,11 +552,11 @@ class SetupTab : public brls::Box
         for (size_t i = 0; i < list.size(); i++) {
             missing += list[i]["status"].str() == "missing";
         }
-        status->setText(t.running              ? i18n::tr(i18n::Message::Checking)
+        status->setText(t.running              ? "Checking…"
                         : !t.ok                ? ""
-                        : missing == 1         ? i18n::tr(i18n::Message::OneMissing)
-                        : missing              ? std::to_string(missing) + i18n::tr(i18n::Message::MissingCountSuffix)
-                                               : i18n::tr(i18n::Message::EverythingNeededIsHere));
+                        : missing == 1         ? "1 missing"
+                        : missing              ? std::to_string(missing) + " missing"
+                                               : "Everything needed is here");
         status->setTextColor(missing ? color::warn() : color::text3());
         // An empty label breaks the row's layout (borealis): hidden instead.
         status->setVisibility(status->getFullText().empty() ? brls::Visibility::GONE
@@ -575,7 +583,7 @@ class SetupTab : public brls::Box
         if (t.ran && !t.ok && t.code == "no_repo") {
             // Nothing is wrong yet: the checkout comes first.
             auto c = panel();
-            auto n = body(i18n::tr(i18n::Message::ChooseACheckoutFirst));
+            auto n = body("Choose a checkout first.");
             n->setTextColor(color::text2());
             c->addView(n);
             checks->addView(c);
@@ -609,20 +617,6 @@ class SetupTab : public brls::Box
         if (!other.ids.empty()) {
             all.push_back(other);
         }
-        // Side by side on a wide window: the first half of the groups left,
-        // the rest right (stacked, they keep their order).
-        size_t shown = 0;
-        for (const auto& g : all) {
-            for (const auto& id : g.ids) {
-                if (byId.count(id)) {
-                    shown++;
-                    break;
-                }
-            }
-        }
-        auto cols = new Columns(1000, 0, 0);
-        checks->addView(cols);
-        size_t placed = 0;
         for (const auto& g : all) {
             // Rows keep the group's order whatever their state: a row that
             // gets ready stays where it is.
@@ -649,7 +643,7 @@ class SetupTab : public brls::Box
             head->addView(heading(g.title));
             head->addView(spacer());
             if (allOk) {
-                auto okText = text(i18n::tr(i18n::Message::Ready), 13, color::ok());
+                auto okText = text("Ready", 13, color::ok());
                 head->addView(okText);
             }
             p->addView(head);
@@ -670,7 +664,7 @@ class SetupTab : public brls::Box
             if (title == "Build Ounce2NX itself" && protocolMinor() >= 3) {
                 p->addView(buildBox());
             }
-            (placed++ < (shown + 1) / 2 ? cols->main : cols->side)->addView(p);
+            checks->addView(p);
         }
         fillBuild();
     }

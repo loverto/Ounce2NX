@@ -28,12 +28,17 @@ To run a build from source instead: `make gui`, then
   your keyset here. Without a choice, the app looks for
   `~/.switch/prod.keys`. **Where files go** sets the output folder (titles and
   packs) and the work folder (where shader packs are built).
-- **Games**: the game profiles. **New game…** adds a game without a profile
-  from a dump folder or a `.nup` file. A game's page shows its steps:
+- **Games**: the games with a profile (every game needs patches made for
+  it, so the app adds none), each with the version its profile is made for
+  ("Version 1.1.1 (update 327680)"), under two headings: **Overclocking not
+  required** and **Overclocking required**. Experimental profiles are
+  listed only when **Settings** shows them. A game's page shows its steps:
   1. **Game dump**: your dump folder, holding `base/` and/or
      `updates/<version>/`, each with `exefs` and `romfs`. A dump of another
-     update than the profile's is refused. **Extract a NUP…** writes a dump
-     folder out of a `.nup` file.
+     update than the profile's is refused. For a game made for several
+     updates, a list under the field shows the ones your dump holds:
+     choose the one to build. **Extract a NUP…** writes a dump folder out
+     of a `.nup` file, with the game's DLC in it.
   2. **Title (NSP)**: builds the title with the runtime. It needs building
      again only when the runtime's code changed. **Choose an icon…** takes
      any picture and converts it.
@@ -41,6 +46,8 @@ To run a build from source instead: `make gui`, then
      game, install the title, let it run for a minute (without a shader pack
      the screen stays black), then **Fetch the modules**.
   4. **Shader pack**: extracts, translates and compiles the game's shaders.
+     While it translates and compiles, the progress line says about how long
+     is left.
      **Stop** and **Continue** pick up where it stopped. After an app update
      whose shader compiler changes some of the pack's shaders, the step
      opens again: the new build compiles only those. A pack you picked
@@ -48,12 +55,22 @@ To run a build from source instead: `make gui`, then
   5. **Copy to the console**: what was copied, and what changed since.
      **Copy what changed** sends only that.
 
-  **Handheld clocks** (before the title) picks the clocks the game asks for
-  in handheld mode. **Movie pack** (after the shader pack) re-encodes movies
-  larger or faster than the size and frame rate you choose (needs ffmpeg).
+  **DLC** (after the game dump) lists the game's DLC found in the dump
+  folder's `dlc/`, or in a folder chosen with **Browse…**. Ticked DLC are
+  copied with the game. The shader pack covers every DLC, ticked or not, so
+  turning one on later needs no new pack.
+
+  **Movie pack** (after the shader pack) re-encodes the movies larger than
+  1280x720 or faster than 30 fps (needs ffmpeg): to 1280x720 at most, at 30
+  fps. The step checks that the pack holds every movie that needs it and
+  says how many it lacks.
+
+  The shader pack and the movie pack are needed for the game to run right:
+  while one is missing, the game's page and the list say so in amber.
 
   **Remove…** at the top of a game's page deletes parts of the game on the
-  SD card, or all of them (**Uninstall game**), and what the app made for it
+  SD card, such as one DLC or a version other than the one that starts, or
+  all of them (**Uninstall game**), and what the app made for it
   on this PC: the title, its own shader pack, the shader work files and the
   movie pack. Your dump and the game's profile are never deleted. Parts
   removed from the card are sent again by the next copy.
@@ -62,7 +79,7 @@ To run a build from source instead: `make gui`, then
   app. To copy the files yourself: [usage.md](usage.md#copying-by-hand).
 - **Activity**: what the tools printed. IP addresses, console serials and
   title IDs are hidden, so it can be shared.
-- **Settings**: how shader packs are built.
+- **Settings**: how shader packs are built, and which games are listed.
   - **Threads**: how many compiles run at once. Default: every CPU thread
     but two.
   - **Memory**: how many GiB the compiles may use. Default: the free memory
@@ -77,10 +94,13 @@ To run a build from source instead: `make gui`, then
     - **Fix pack**: only the changed shaders go into a small extra file,
       `shaders.fix.pack`, and only that file is copied. Copies faster, uses
       more space on the card.
+  - **Experimental**: **Shown** (default) or **Hidden**: games whose
+    profile is still being made.
 
 After copying, install `sdmc:/switch/ounce2nx/install/<Name>.nsp` with an
-NSP installer. A title with a new icon or name may keep the old one on the
-home screen until the icon cache is emptied (the settings app, **System**).
+NSP installer. A title with a new icon, name or version may keep the old
+one on the home screen until the HOME menu cache is emptied (the settings
+app, **System**).
 
 The app's settings are kept in `~/.config/ounce2nx/desktop.ini`.
 
@@ -93,12 +113,3 @@ shader translator with its own .NET runtime. The release workflow
 AppImage there and on Debian, Fedora and Arch Linux. It runs for a pushed
 `v*` tag (a draft release) and by hand. See
 [building.md](building.md#release-builds).
-
-## Interface language
-
-The desktop app follows the system language for the translated UI. You can
-override it with `O2N_GUI_LANGUAGE=zh-CN` or `O2N_GUI_LANGUAGE=en-US`.
-Simplified Chinese covers navigation, setup, console, activity and settings
-controls. Game-specific screens and engine diagnostics still use English.
-If Chinese glyphs render as boxes on Linux, install a CJK system font such
-as Noto Sans CJK.

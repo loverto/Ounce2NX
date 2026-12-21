@@ -188,8 +188,7 @@ class ConsoleTab : public Page
     brls::View* icons()
     {
         auto c = card();
-        c->addView(note(brls::getStr("o2n_settings/console_tab/icons_hint"),
-                        17));
+        c->addView(note(brls::getStr("o2n_settings/console_tab/icons_hint"), 17));
         auto buttons = row();
         buttons->setMarginTop(14);
         auto b = button(brls::getStr("o2n_settings/console_tab/check_icons"), ButtonKind::Plain, [] { checkIcons(); });

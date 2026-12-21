@@ -17,7 +17,7 @@ AddressSanitizer).
 | `main.cpp` | start-up: borealis, the system font, the style |
 | `kit.*` | palette, cards, setting rows with a note, buttons, dialogs; `Page`, which also scrolls with Up and Down where no button is left |
 | `games.*` | the game list, paths, the running application |
-| `game_tab.cpp` | one game's settings, grouped into sections, and its Reset card (`o2n_config_reset`) |
+| `game_tab.cpp` | one game's settings, grouped into sections; its version and DLC rows (`o2n/content.h`) and its Reset card (`o2n_config_reset`) |
 | `console_tab.cpp` | System (last run, running now, icon cache, logs); About; the tab frame |
 | `remove_page.cpp` | a game's Remove card: Remove files and Uninstall game (rules in `o2n/remove.h`) |
 | `platform.h` | the console services the app uses, behind one seam |
@@ -38,7 +38,9 @@ Spanish, Italian, Dutch, Portuguese, Russian, Japanese, Korean, and both
 Simplified and Traditional Chinese. Regional OS codes select the corresponding
 catalog; unknown languages fall back to English. On a desktop settings build,
 use e.g. `O2N_UI_LANG=zh-TW` to exercise another locale.
-All built-in screens and dialogs, including the last-run status and the three bundled game profiles, use the catalogs. Game names, paths, raw logs and custom profile strings retain their source wording. Keep the locale files under `res/i18n/` in sync
+Built-in screens, last-run status and bundled game profiles use the catalogs.
+Game names, paths, raw logs, low-level error details and custom profile strings
+retain their source wording. Keep the locale files under `res/i18n/` in sync
 when adding a message. The NRO build checks catalog coverage and placeholders.
 
 Run the desktop page walkthrough after building the desktop Settings app:

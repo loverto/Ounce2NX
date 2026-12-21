@@ -1,6 +1,8 @@
 // Games: the game profiles of the checkout, and for one game the steps from
 // its dump to a title on the console. Every step stays open; the one to do
 // now has the page's one primary button.
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -8,6 +10,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <thread>
 #include <vector>
 
@@ -26,10 +29,6 @@ namespace
 {
 using namespace o2n::desk;
 
-// The Games page at most this wide (the list and a game's steps, with the
-// header): a step's icon, line buttons and copy states stay near their
-// text, and the page stays centred on a wide window.
-constexpr float STEPS_MAX_WIDTH = 880;
 
 std::string folderOf(const std::string& key)
 {
@@ -103,7 +102,8 @@ void setLocal(const std::string& folder, const std::string& key, const std::stri
 
 // The value a choice of local.ini shows: the one just given while it is
 // saved and the game's state read again after it, else the saved one (also
-// after a failed save, which its step explains).
+// after a failed save, which its step explains). A state read that started
+// before the save ended may hold the old value, even when it ended after it.
 std::string shownChoice(const std::string& folder, const std::string& key, const std::string& saved)
 {
     auto it = g_wanted.find(folder + ":" + key);
@@ -116,11 +116,54 @@ std::string shownChoice(const std::string& folder, const std::string& key, const
     for (const auto& kv : g_setQueue[folder]) {
         queued = queued || kv.first == key;
     }
-    if (queued || set.running || (set.ok && (state.running || state.finished < set.finished))) {
+    if (queued || set.running || (set.ok && state.answered < set.finished)) {
         return it->second;
     }
     g_wanted.erase(it);
     return saved;
+}
+
+// A title ID as dump tools show it, in capitals.
+std::string upperId(std::string id)
+{
+    for (char& c : id) {
+        c = (char)std::toupper((unsigned char)c);
+    }
+    return id;
+}
+
+// The DLC turned off (local.ini dlc_off) as the tick boxes show them: the
+// last choice while it is saved.
+std::vector<std::string> dlcOff(const std::string& folder)
+{
+    const json::Value& st = task("state:" + folder).result;
+    std::string s = shownChoice(folder, "dlc_off", st["game"]["local"]["dlc_off"].str());
+    std::vector<std::string> out;
+    std::istringstream in(s);
+    for (std::string w; in >> w;) {
+        for (char& c : w) {
+            c = (char)std::tolower((unsigned char)c);
+        }
+        out.push_back(w);
+    }
+    return out;
+}
+
+// A DLC ticked or unticked: the list of those turned off, saved in
+// local.ini (an empty one removes the line).
+void turnDlc(const std::string& folder, const std::string& id, bool on)
+{
+    std::vector<std::string> off = dlcOff(folder);
+    off.erase(std::remove(off.begin(), off.end(), id), off.end());
+    if (!on) {
+        off.push_back(id);
+    }
+    std::sort(off.begin(), off.end());
+    std::string value;
+    for (const auto& w : off) {
+        value += (value.empty() ? "" : " ") + w;
+    }
+    setLocal(folder, "dlc_off", value);
 }
 
 void pickedLocal(const std::string& folder, const std::string& key, const std::string& path)
@@ -184,24 +227,48 @@ void copyChanged(const std::string& folder)
     startTask("push:" + folder + ":changed", { "push", folder, "changed" }, thenRefresh(folder));
 }
 
+// The game has DLC to copy, or DLC copied before (the copy step's "DLC"
+// part, protocol 1.14), and its DLC folder is there: a missing one (a
+// drive not connected) is left out, as Copy changes leaves it.
+bool hasDlcPart(const std::string& folder)
+{
+    const json::Value& parts = task("state:" + folder).result["copy"]["parts"];
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (parts[i]["id"].str() == "dlc") {
+            return parts[i]["status"].str() != "missing";
+        }
+    }
+    return false;
+}
+
 // Copies everything again: the game (code, title, game.ini, packs),
-// then its data.
+// then its data, then its DLC.
 void copyAll(const std::string& folder)
 {
-    startTask("push:" + folder + ":game", { "push", folder, "game" }, [folder](const Task& t) {
-        if (t.ok) {
-            startTask("push:" + folder + ":romfs", { "push", folder, "romfs" },
-                      thenRefresh(folder));
-        } else {
+    bool dlc = hasDlcPart(folder);
+    startTask("push:" + folder + ":game", { "push", folder, "game" }, [folder, dlc](const Task& t) {
+        if (!t.ok) {
             refreshGame(folder);
+            return;
         }
+        startTask("push:" + folder + ":romfs", { "push", folder, "romfs" },
+                  [folder, dlc](const Task& r) {
+                      if (r.ok && dlc) {
+                          startTask("push:" + folder + ":dlc", { "push", folder, "dlc" },
+                                    thenRefresh(folder));
+                      } else {
+                          refreshGame(folder);
+                      }
+                  });
     });
 }
 
+// The copy's tasks: what changed, then everything again (the game, its
+// data, its DLC).
 std::vector<std::string> copyKeys(const std::string& folder)
 {
     return { "push:" + folder + ":changed", "push:" + folder + ":game",
-             "push:" + folder + ":romfs" };
+             "push:" + folder + ":romfs", "push:" + folder + ":dlc" };
 }
 
 // Work of the game that reads its chosen dump while it runs: its copies,
@@ -250,6 +317,9 @@ std::string stepName(const std::string& id, const std::string& fallback)
     if (id == "copy") {
         return "Copy to the console";
     }
+    if (id == "dlc") {
+        return "DLC";
+    }
     return fallback;
 }
 
@@ -274,6 +344,50 @@ std::string baseName(const std::string& p)
     return at == std::string::npos ? s : s.substr(at + 1);
 }
 
+// A version for people: the base game or the number the console knows the
+// update by, after the game's own name of it when the profile has one
+// (game_version, protocol 1.13): "Version 1.1.1 (update 327680)".
+std::string versionLabel(const json::Value& game, long long v)
+{
+    std::string name = game["version_names"][std::to_string(v)].str();
+    std::string num  = v == 0 ? "base game" : "update " + std::to_string(v);
+    if (!name.empty()) {
+        return "Version " + name + " (" + num + ")";
+    }
+    return v == 0 ? "Base game" : "Update " + std::to_string(v);
+}
+
+// A version in a sentence: "Version 1.1.1", else "Update 327680" or "Base
+// game" (versionLabel without the number in brackets).
+std::string shortVersionLabel(const json::Value& game, long long v)
+{
+    std::string name = game["version_names"][std::to_string(v)].str();
+    if (!name.empty()) {
+        return "Version " + name;
+    }
+    return v == 0 ? "Base game" : "Update " + std::to_string(v);
+}
+
+// The console starts another version of a game made for several than the
+// one chosen here (switched in its settings app), as the last card read
+// found it (state's copy.card_version, protocol 1.14): the copy switches it
+// back. "" when it starts the chosen one, or it is not known.
+std::string consoleRuns(const json::Value& st)
+{
+    const json::Value& game = st["game"];
+    const json::Value& cv   = st["copy"]["card_version"];
+    if (!game["several_versions"].truthy() || cv.type != json::Value::Type::Number ||
+        game["version"].type != json::Value::Type::Number || game["local"]["exefs"].str().empty()) {
+        return "";
+    }
+    long long on = (long long)cv.num(), chosen = (long long)game["version"].num();
+    if (on == chosen) {
+        return "";
+    }
+    return "The console runs " + shortVersionLabel(game, on) + ". Copy switches it to " +
+           shortVersionLabel(game, chosen) + ".";
+}
+
 std::string version(const json::Value& game)
 {
     // A profile whose version cannot be read, or one of several versions
@@ -282,8 +396,7 @@ std::string version(const json::Value& game)
         (game["several_versions"].truthy() && game["local"]["exefs"].str().empty())) {
         return "";
     }
-    long long v = (long long)game["version"].num();
-    return v == 0 ? "Base game" : "Update " + std::to_string(v);
+    return versionLabel(game, (long long)game["version"].num());
 }
 
 const json::Value* findStep(const json::Value& st, const std::string& id)
@@ -300,6 +413,61 @@ bool stepDone(const json::Value& st, const std::string& id)
 {
     const json::Value* s = findStep(st, id);
     return s && (*s)["status"].str() == "done";
+}
+
+// The movie step counts as done: its pack holds every movie that needs it,
+// or none needs one (state's "movies", protocol 1.13).
+bool moviesDone(const json::Value& st)
+{
+    std::string ms = st["movies"]["status"].str();
+    return ms == "complete" || ms == "not_needed";
+}
+
+// The movie checks started in this session, by game, dump and pack: each
+// once (Refresh forgets them, so a pack replaced in place is checked again).
+std::map<std::string, bool>& askedChecks()
+{
+    static std::map<std::string, bool> m;
+    return m;
+}
+
+// Starts the engine's movie check (movies-check) for a game whose state does
+// not know yet whether its movie pack is complete, once it can run: the
+// dump, the modules of a game that loads them, ffprobe.
+void checkMoviesFor(const std::string& folder, const json::Value& st)
+{
+    if (protocolMinor() < 13 || st["movies"]["status"].str() != "unknown" || !stepDone(st, "dump")) {
+        return;
+    }
+    const json::Value* mods = findStep(st, "modules");
+    if (mods && (*mods)["status"].str() != "done") {
+        return;
+    }
+    // ffmpeg is known only once the doctor answered: before, a check would
+    // fail for want of it and not run again.
+    if (!task("doctor").ran) {
+        return;
+    }
+    const json::Value& checks = task("doctor").result["checks"];
+    for (size_t i = 0; i < checks.size(); i++) {
+        if (checks[i]["id"].str() == "ffmpeg" && checks[i]["status"].str() != "ok") {
+            return;
+        }
+    }
+    std::string check = "movies-check:" + folder;
+    if (running(check) || running("movies:" + folder)) {
+        return;
+    }
+    // The engine's short id of what a check holds for (the pack file, the
+    // dump, its RomFS, the tool): a change checks again without Refresh.
+    const json::Value& local = st["game"]["local"];
+    std::string key = folder + "\n" + local["exefs"].str() + "\n" + local["movie_pack"].str() +
+                      "\n" + st["movies"]["check"].str();
+    if (askedChecks()[key]) {
+        return;
+    }
+    askedChecks()[key] = true;
+    startTask(check, { "movies-check", folder }, thenRefresh(folder));
 }
 
 // "5 min ago", "3 hours ago", "on 2026-11-30".
@@ -415,19 +583,40 @@ void openRemove(const std::string& folder)
         return c;
     };
     auto left = column("On the console");
+    // The parts, with a box for each parked version and each DLC (protocol
+    // 1.15): they scroll when the window holds fewer; Uninstall game stays
+    // below them.
+    // Room for a box's focus ring, which reaches 7 left of it and 2 above
+    // and below: the frame clips what is outside. The frame starts that
+    // much further left and up, so the rows stay where they line up with
+    // the column.
+    const float ring = 7, ringY = 2;
+    auto list = vbox();
+    list->setWidth(250 + ring);
+    list->setPadding(ringY, 0, ringY, ring);
     for (size_t i = 0; i < rm["card"].size(); i++) {
         auto c = new Check(rm["card"][i]["title"].str(), false);
         c->setEnabled(console);
-        left->addView(c);
+        list->addView(c);
         onCard->push_back({ rm["card"][i]["id"].str(), rm["card"][i]["title"].str(), c });
     }
+    auto rows = new brls::ScrollingFrame();
+    rows->setScrollingBehavior(brls::ScrollingBehavior::NATURAL);
+    rows->setFocusable(false);
+    rows->setWidth(250 + ring);
+    rows->setMarginLeft(-ring);
+    rows->setMarginTop(-ringY);
+    rows->setContentView(list);
+    float most = std::max(5 * CONTROL_HEIGHT, brls::Application::contentHeight - 300);
+    rows->setHeight(std::min(most, rm["card"].size() * CONTROL_HEIGHT) + 2 * ringY);
+    left->addView(rows);
     *all = new Check("Uninstall game", false, [onCard](bool on) {
         for (auto& c : *onCard) {
             c.check->setEnabled(!on);
         }
     });
     (*all)->setEnabled(console);
-    (*all)->setMarginTop(gap::s);
+    (*all)->setMarginTop(gap::s - ringY);
     left->addView(*all);
     if (!console) {
         auto n = caption(noConsole ? "Needs the console connection." : "SD card busy.");
@@ -732,6 +921,19 @@ struct StepView
     brls::Box* parts = nullptr;  // copy: what was copied
     std::vector<ListLine> partLines;
     std::string partsFor;
+    // DLC: a line per DLC found, with a tick box for one that can be copied
+    // (made again when the DLC found change).
+    struct DlcLine
+    {
+        std::string id;
+        Check* check = nullptr;
+    };
+    brls::Box* dlcList = nullptr;
+    std::vector<DlcLine> dlcLines;
+    std::string dlcFor;
+    // Under the detail, in the warning colour: the DLC's movies (movie
+    // pack), the version the console runs (copy).
+    Text* warnLine = nullptr;
     Problem* error = nullptr;
     // Under the buttons: progress, then what a finished task means
     // ("Copied. Install …").
@@ -819,33 +1021,6 @@ struct GameRow
 class GamesTab;
 GamesTab* g_live = nullptr; // the Games page while it is shown
 
-// The engine can make a profile for a game without one (new-game).
-bool canAddGames()
-{
-    return protocolMinor() >= 10;
-}
-
-// The name a dump folder suggests for its game: the folder's own name (the
-// one a version or exefs folder picked is in), its first letter capital.
-std::string nameFor(const std::string& path)
-{
-    std::string p = path;
-    for (int i = 0; i < 3; i++) {
-        std::string n = baseName(p), up = baseName(dirName(p));
-        bool digits   = !n.empty() && n.find_first_not_of("0123456789") == std::string::npos;
-        if (n == "exefs" || n == "base" || n == "updates" || (digits && up == "updates")) {
-            p = dirName(p);
-        }
-    }
-    std::string n = baseName(p);
-    if (!n.empty() && n[0] >= 'a' && n[0] <= 'z') {
-        n[0] = (char)(n[0] - 'a' + 'A');
-    }
-    return n;
-}
-
-void startNewGame();
-
 class GamesTab : public brls::Box
 {
   public:
@@ -853,7 +1028,7 @@ class GamesTab : public brls::Box
         : Box(brls::Axis::COLUMN)
         , listener([this](const std::string& key) { changed(key); })
     {
-        Page p = page(false, STEPS_MAX_WIDTH);
+        Page p = page();
         p.root->setGrow(1);
         addView(p.root);
         header   = p.header;
@@ -881,10 +1056,13 @@ class GamesTab : public brls::Box
         showGame(folder);
     }
 
-    // The game's NUP extracted on its dump step (a new game's, New game…).
-    static void extractNupFor(const std::string& folder, const std::string& nup)
+    // The Settings page changed which games are listed.
+    void listChanged()
     {
-        extractNup(folder, nup, "");
+        rowsFor.clear();
+        if (open.empty()) {
+            fillList();
+        }
     }
 
   private:
@@ -894,7 +1072,6 @@ class GamesTab : public brls::Box
     brls::ScrollingFrame* scroller = nullptr;
     std::string open; // the game shown; empty: the list
     Button* refresh = nullptr;
-    Button* addGame = nullptr; // the list's New game…
     Button* removeGame = nullptr; // a game's Remove…
     brls::Box* body = nullptr;
     std::vector<GameRow> rows;
@@ -938,17 +1115,15 @@ class GamesTab : public brls::Box
     }
     Text* title = nullptr;
     Text* meta  = nullptr;
-    // The choices in the clocks step (local.ini handheld_clocks, protocol
-    // 1.4) and the movie pack step (local.ini movie_size, movie_fps;
-    // protocol 1.6).
-    Segmented* clocks    = nullptr;
-    Segmented* movieSize = nullptr;
-    Segmented* movieFps  = nullptr;
     // The versions of a profile of several that the dump folder holds, one
     // choice each (rebuilt when they change).
     brls::Box* versionBox  = nullptr;
     Segmented* versionRow  = nullptr;
     std::string versionKey;
+    // Above the steps: what the game needs to run that is not there yet
+    // (the state's "warnings", protocol 1.13), one line each.
+    brls::Box* warnBox = nullptr;
+    std::string warnKey;
 
     void showGame(const std::string& folder)
     {
@@ -987,21 +1162,13 @@ class GamesTab : public brls::Box
             // The tools too: a page waits on Setup's checks (ffmpeg for
             // the movies, the keyset for the title).
             refreshDoctor();
+            askedChecks().clear();
             if (open.empty()) {
                 refreshGames();
             } else {
                 refreshGame(open);
             }
         });
-        // Shown once the engine says it can (fillList): the page is built
-        // before its first answer.
-        addGame = nullptr;
-        if (folder.empty()) {
-            addGame = button("New game…", Kind::Secondary, [] { startNewGame(); });
-            addGame->setMarginRight(gap::s); // as the Activity page's buttons
-            showIf(addGame, canAddGames());
-            h.actions->addView(addGame);
-        }
         removeGame = nullptr;
         if (!folder.empty()) {
             removeGame = button("Remove…", Kind::Secondary, [this] { openRemove(open); });
@@ -1047,7 +1214,8 @@ class GamesTab : public brls::Box
             return;
         }
         if (open.empty()) {
-            if (key == "games" || key.rfind("state:", 0) == 0 || key.rfind("watch:", 0) == 0 ||
+            if (key == "games" || key == "doctor" || key.rfind("state:", 0) == 0 ||
+                key.rfind("watch:", 0) == 0 ||
                 key.rfind("push:", 0) == 0 || key.rfind("pull:", 0) == 0) {
                 fillList();
             }
@@ -1084,15 +1252,16 @@ class GamesTab : public brls::Box
     {
         const Task& t = task("games");
         enable(refresh, !t.running);
-        if (addGame) {
-            showIf(addGame, canAddGames());
-            enable(addGame, t.ran && t.ok && !running("new-game") && !running("nup-info:new"));
-        }
         const json::Value& games = t.result["games"];
-        std::string ids;
+        // "ok:" first: an empty list must differ from the reset value
+        // (showGame clears rowsFor), or the page would stay blank.
+        std::string ids = showExperimental() ? "ok:+," : "ok:";
         for (size_t i = 0; i < games.size(); i++) {
-            ids += games[i]["folder"].str() + ",";
+            if (listed(games[i])) {
+                ids += games[i]["folder"].str() + (games[i]["overclocking"].truthy() ? "!," : ",");
+            }
         }
+        ids += protocolMinor() >= 13 ? "13" : "";
         if (t.ran && !t.ok) {
             ids = "!" + t.error;
         } else if (!t.ran) {
@@ -1105,15 +1274,28 @@ class GamesTab : public brls::Box
         for (auto& r : rows) {
             const Task& s       = task("state:" + r.folder);
             const json::Value& st = s.result;
-            int done = 0, total = 0;
-            std::string next;
+            if (s.ok) {
+                checkMoviesFor(r.folder, st);
+            }
+            // The engine's steps, and the movie pack after the shader pack
+            // (protocol 1.13), as the game's page numbers them.
+            std::vector<std::pair<std::string, bool>> seq; // name, done
             for (size_t i = 0; i < st["steps"].size(); i++) {
                 const json::Value& step = st["steps"][i];
+                seq.push_back({ stepName(step["id"].str(), step["title"].str()),
+                                step["status"].str() == "done" });
+                if (step["id"].str() == "shaders" && st.has("movies")) {
+                    seq.push_back({ "Movie pack", moviesDone(st) });
+                }
+            }
+            int done = 0, total = 0;
+            std::string next;
+            for (const auto& q : seq) {
                 total++;
-                if (step["status"].str() == "done") {
+                if (q.second) {
                     done++;
                 } else if (next.empty()) {
-                    next = stepName(step["id"].str(), step["title"].str());
+                    next = q.first;
                 }
             }
             CopyState copy = copyState(st);
@@ -1130,8 +1312,8 @@ class GamesTab : public brls::Box
             r.track->marks.clear();
             if (s.ok) {
                 bool nowSeen = false;
-                for (size_t i = 0; i < st["steps"].size(); i++) {
-                    bool isDone = st["steps"][i]["status"].str() == "done";
+                for (const auto& q : seq) {
+                    bool isDone = q.second;
                     r.track->marks.push_back(isDone     ? doneBar
                                              : !nowSeen ? color::accent()
                                                         : color::line());
@@ -1157,10 +1339,20 @@ class GamesTab : public brls::Box
                 status(true, color::accent(), "Copying", color::text());
             } else if (watch.running) {
                 status(true, color::accent(), "Building shaders", color::text());
-                line += (line.empty() ? "" : ". ") + progressText(watch);
+                // The row is narrow: with the time left, only that (the
+                // game's page has the count).
+                line += (line.empty() ? "" : ". ") +
+                        (watch.left.empty() ? progressText(watch)
+                         : (watch.text.find("translating") != std::string::npos ? "Translating, "
+                                                                                : "Compiling, ") +
+                               watch.left);
             } else if (s.ran && !s.ok) {
                 status(true, color::bad(), "Problem", color::text());
                 line = tidy(sentence(s.error));
+            } else if (st["warnings"].size() > 0) {
+                // A pack the game needs is missing (its step is not done;
+                // "Next:" names the first such step).
+                status(true, color::warn(), "Pack missing", color::text());
             } else if (total && done == total && copy.all) {
                 status(true, color::ok(), "Copied", color::text());
             } else if (total && done == total && copy.any) {
@@ -1188,6 +1380,17 @@ class GamesTab : public brls::Box
         }
     }
 
+    // Experimental games (profiles still being made) are listed unless
+    // Settings hides them (shown by default).
+    static bool showExperimental()
+    {
+        return settings().experimental != "off";
+    }
+    static bool listed(const json::Value& g)
+    {
+        return showExperimental() || !g["experimental"].truthy();
+    }
+
     void buildList(const Task& t, const json::Value& games)
     {
         rows.clear();
@@ -1204,6 +1407,15 @@ class GamesTab : public brls::Box
                    button("Open Setup", Kind::Secondary, [] { goTo(Screen::Setup); }));
             return;
         }
+        size_t shown = 0;
+        for (size_t i = 0; i < games.size(); i++) {
+            shown += listed(games[i]) ? 1 : 0;
+        }
+        if (games.size() > 0 && shown == 0) {
+            notice("No games", "This checkout's games are experimental: Settings can show them.",
+                   color::text(), button("Open Settings", Kind::Secondary, [] { goTo(Screen::Settings); }));
+            return;
+        }
         if (games.size() == 0) {
             if (t.running || !t.ran) {
                 notice("Reading the games…", "", color::text2());
@@ -1213,12 +1425,36 @@ class GamesTab : public brls::Box
             }
             return;
         }
+        // Two groups, each under its heading: the games that play well at
+        // the console's own clocks, then those that need it overclocked
+        // (the profile's overclocking = required, protocol 1.13).
+        // An older engine does not say it: one list, no headings.
+        bool groups = protocolMinor() >= 13;
+        for (int group = 0; group < 2; group++) {
+        bool any = false;
+        for (size_t i = 0; i < games.size(); i++) {
+            any = any || (listed(games[i]) &&
+                          (!groups || games[i]["overclocking"].truthy() == (group == 1)));
+        }
+        if (!any || (!groups && group == 1)) {
+            continue;
+        }
+        if (groups) {
+            auto head = heading(group == 0 ? "Overclocking not required" : "Overclocking required");
+            head->setMarginBottom(gap::m);
+            head->setMarginTop(rows.empty() ? 0 : gap::xl);
+            body->addView(head);
+        }
         auto list = panel();
         list->setPadding(gap::xs + 2, gap::xs + 2, gap::xs + 2, gap::xs + 2);
+        bool firstRow = true;
         for (size_t i = 0; i < games.size(); i++) {
             const json::Value& g = games[i];
             std::string folder   = g["folder"].str();
-            if (i) {
+            if (!listed(g) || g["overclocking"].truthy() != (group == 1)) {
+                continue;
+            }
+            if (!firstRow) {
                 auto d = divider();
                 d->setMarginLeft(gap::l);
                 d->setMarginRight(gap::l);
@@ -1255,7 +1491,16 @@ class GamesTab : public brls::Box
             texts->setShrink(1);
             texts->setMinWidth(0);
             texts->setMarginLeft(gap::l);
-            texts->addView(text(g["name"].str(folder), size::lead, color::text(), Face::SemiBold));
+            firstRow = false;
+            auto nameRow = hbox();
+            nameRow->setAlignItems(brls::AlignItems::CENTER);
+            nameRow->addView(text(g["name"].str(folder), size::lead, color::text(), Face::SemiBold));
+            if (g["experimental"].truthy()) {
+                auto tag = text("Experimental", size::body, color::warn());
+                tag->setMarginLeft(gap::m);
+                nameRow->addView(tag);
+            }
+            texts->addView(nameRow);
             // The second line has its height before the game's state is
             // read, so the rows never grow.
             std::string err = tidy(g["error"].str());
@@ -1293,6 +1538,7 @@ class GamesTab : public brls::Box
             rows.push_back(gr);
         }
         body->addView(list);
+        }
     }
 
     // --- one game -----------------------------------------------------
@@ -1300,6 +1546,22 @@ class GamesTab : public brls::Box
     std::string currentStep(const json::Value& st)
     {
         std::string n = st["next"].str();
+        // The movie pack (after the shader pack, protocol 1.13) is not one
+        // of the engine's steps: it is next when the engine's next step
+        // comes after it, as the list counts it.
+        if (protocolMinor() >= 13 && st.has("movies") && !moviesDone(st)) {
+            if (n.empty()) {
+                return st["steps"].size() ? "movies" : n;
+            }
+            bool afterShaders = false;
+            for (size_t i = 0; i < st["steps"].size(); i++) {
+                std::string id = st["steps"][i]["id"].str();
+                if (id == n) {
+                    return afterShaders ? "movies" : n;
+                }
+                afterShaders = afterShaders || id == "shaders";
+            }
+        }
         return n.empty() && st["steps"].size() ? "copy" : n;
     }
 
@@ -1326,8 +1588,8 @@ class GamesTab : public brls::Box
             ids += st["steps"][i]["id"].str() + ",";
         }
         if (st["steps"].size()) {
-            ids += (st["game"]["local"].has("handheld_clocks") ? "clocks," : "") +
-                   std::string(protocolMinor() >= 5 ? "movies," : "");
+            ids += std::string(protocolMinor() >= 5 ? "movies," : "") +
+                   (dlcStep(st) ? "dlc," : "");
         }
         if (t.ran && !t.ok) {
             ids = "!";
@@ -1341,39 +1603,68 @@ class GamesTab : public brls::Box
             std::string ver = version(st["game"]);
             meta->setText((ver.empty() ? "" : ver + "      ") + "Profile games/" + open);
         }
+        fillWarnings(st);
         std::string now = currentStep(st);
         for (auto& s : steps) {
             fillStep(s, st, s.id == now);
         }
     }
 
-    static const std::vector<std::string>& movieSizes()
+    // The game's missing packs, above its steps: needed, though nothing
+    // stops a copy without them.
+    void fillWarnings(const json::Value& st)
     {
-        // At most 1280x720 (scripts/o2n_profile.py MOVIE_MAX).
-        static const std::vector<std::string> ids = { "1280x720", "960x540", "640x360" };
-        return ids;
+        if (!warnBox) {
+            return;
+        }
+        const json::Value& w = st["warnings"];
+        std::string key;
+        for (size_t i = 0; i < w.size(); i++) {
+            key += w[i]["text"].str() + "\n";
+        }
+        if (key == warnKey) {
+            return;
+        }
+        warnKey = key;
+        clear(warnBox);
+        if (w.size() == 0) {
+            warnBox->setMarginBottom(0);
+            return;
+        }
+        auto p = panel();
+        p->setPadding(gap::l, gap::l, gap::l, gap::l);
+        p->setBorderColor(color::warn());
+        for (size_t i = 0; i < w.size(); i++) {
+            auto r = hbox();
+            r->setAlignItems(brls::AlignItems::FLEX_START);
+            if (i) {
+                r->setMarginTop(gap::s);
+            }
+            auto ic = new Icon(glyph::WARN, 18, color::warn());
+            ic->setMarginRight(gap::m);
+            r->addView(ic);
+            auto t = o2n::desk::body(w[i]["text"].str());
+            t->setGrow(1);
+            t->setShrink(1);
+            r->addView(t);
+            p->addView(r);
+        }
+        warnBox->addView(p);
+        warnBox->setMarginBottom(gap::l);
     }
 
-    // The movie pack step: the game's movies larger than the chosen size (or
-    // faster than its frame rate), re-encoded. `t` is the step's task: the
-    // re-encode, or a choice being saved. Returns whether it can run now.
-    bool fillMovies(StepView& s, const json::Value& st, const Task& t, bool busy, bool failed,
-                    bool stopped, std::string& note, NVGcolor& noteColor, std::string& showPath)
+    // The movie pack step: the game's movies larger than 1280x720 or faster
+    // than 30 fps, re-encoded. The engine checks a pack against the dump
+    // (movies-check, protocol 1.13): it runs here by itself once for each
+    // pack and dump while the state does not know yet. `t` is the step's
+    // task, the re-encode. Above the buttons (`state`): why the button
+    // waits, the check, what it found; under them (the status line):
+    // progress, then a stop. Returns whether it can run now.
+    bool fillMovies(StepView& s, const json::Value& st, const Task& t, bool busy, bool stopped,
+                    std::string& state, NVGcolor& stateColor, std::string& showPath)
     {
         const json::Value& local = st["game"]["local"];
         std::string pack = local["movie_pack"].str();
-        std::string size = shownChoice(open, "movie_size", local["movie_size"].str());
-        std::string fps  = shownChoice(open, "movie_fps", local["movie_fps"].str());
-        size             = size.empty() ? "1280x720" : size;
-        fps              = fps.empty() ? "30" : fps;
-        if (movieSize) {
-            int at = -1; // a size typed into local.ini by hand: none lit
-            for (size_t i = 0; i < movieSizes().size(); i++) {
-                at = movieSizes()[i] == size ? (int)i : at;
-            }
-            movieSize->setChosen(at);
-            movieFps->setChosen(fps == "30" ? 0 : fps == "original" ? 1 : -1);
-        }
         const json::Value* mods = findStep(st, "modules");
         std::string ffmpeg;
         const json::Value& checks = task("doctor").result["checks"];
@@ -1387,61 +1678,185 @@ class GamesTab : public brls::Box
                           : mods && (*mods)["status"].str() != "done" ? "Needs the game's modules."
                           : !ffmpeg.empty() && ffmpeg != "ok"         ? "Needs ffmpeg with VP9 (Setup)."
                                                                       : "";
-        s.buttons[0]->setLabel(pack.empty() ? "Re-encode movies" : "Re-encode again");
-        enable(s.buttons[0], !busy && why.empty());
+        const json::Value& mv = st["movies"];
+        std::string status    = mv["status"].str();
+        std::string check     = "movies-check:" + open;
+        const Task& ct        = task(check);
+        // The check, once for each pack and dump the state does not know.
+        if (why.empty() && !busy) {
+            checkMoviesFor(open, st);
+        }
+        // After a stop the next run keeps the movies already done: it goes
+        // on where it stopped.
+        // A run the app was closed on (or that stopped earlier) says so in
+        // the state: "unfinished".
+        bool unfinished = stopped || mv["unfinished"].truthy();
+        s.buttons[0]->setLabel(unfinished               ? "Continue"
+                               : pack.empty()           ? "Re-encode movies"
+                               : status == "incomplete" ? "Re-encode"
+                                                        : "Re-encode again");
+        enable(s.buttons[0], !busy && why.empty() && !running(check));
         if (!pack.empty()) {
             showPath = dirName(pack);
         }
-        std::string packLine;
-        if (!pack.empty()) {
-            packLine = homeShort(pack);
-            const json::Value& made = st["game"]["movie_pack_made"];
-            if (made.has("size")) {
-                packLine += " (" + made["size"].str() + ", " +
-                            (made["fps"].str() == "original" ? "original fps" : made["fps"].str() + " fps") +
-                            ")";
-            }
-        }
-        // The status line: progress, then the result. A failure says it
-        // under it; a stop without a pack says "Stopped.".
-        noteColor = color::text2();
-        bool own  = &t == &task(s.task); // the re-encode's result, not a saved choice's
-        if (busy || failed) {
-        } else if (!why.empty()) {
-            note = why; // why the button waits, before an old stop
-        } else if (stopped) {
-            note = packLine; // with a pack, its line says what stays
-        } else if (own && t.ran && t.ok && t.result["count"].num() == 0 &&
-                   t.result.has("movies") && t.result["movies"].num() == 0) {
-            note = "This game has no movies.";
+        std::string packLine = pack.empty() ? "" : homeShort(pack);
+        stateColor = color::text2();
+        bool own   = &t == &task(s.task); // the re-encode's result
+        if (!why.empty()) {
+            state = why;
+        } else if (running(check)) {
+            state = "Checking the movies…";
+        } else if (status == "unknown" && ct.ran && !ct.ok) {
+            state      = "The movies could not be checked: " + tidy(sentence(errorText(ct)));
+            stateColor = color::bad();
+        } else if (status == "missing" || status == "incomplete") {
+            state      = mv["text"].str() + (status == "missing" ? " Re-encode them: the game "
+                                                                  "needs them to play right."
+                                                                : "");
+            stateColor = color::warn();
+        } else if (status == "no_file") {
+            state      = mv["text"].str();
+            stateColor = color::bad();
+        } else if (status == "not_needed" || status == "complete") {
+            state = mv["text"].str();
         } else if (own && t.ran && t.ok && t.result["count"].num() == 0) {
-            std::string rs = t.result.has("size") ? t.result["size"].str() : size;
-            std::string rf = t.result.has("fps") ? t.result["fps"].str() : fps;
-            note = "No movie larger than " + rs +
-                   (rf == "original" ? std::string(".") : " or faster than " + rf + " fps.");
+            state = "No movie of this game needs re-encoding.";
         } else {
-            note = packLine;
+            state = packLine;
         }
         return why.empty();
     }
 
-    // The choices of handheld_clocks, in the engine's words.
-    static const std::vector<std::string>& clockIds()
+    // The DLC step: after the dump, for every game (state "dlc", protocol
+    // 1.14).
+    static bool dlcStep(const json::Value& st)
     {
-        static const std::vector<std::string> ids = { "", "memory_1600", "system" };
-        return ids;
+        return protocolMinor() >= 14 && st.has("dlc");
     }
 
-    // The clocks and movie choices are gone with the page body: a failed
-    // state read rebuilds it without them, and later fills must not reach
-    // the freed views.
+    // The DLC step: the folder of the DLC dumps, and a line for each DLC
+    // found in it: a tick box with its size and files for one that can be
+    // copied (ticked unless local.ini's dlc_off names it), why not for the
+    // others. The choices wait while the game's work reads the dump, as the
+    // dump's version row does.
+    void fillDlc(StepView& s, const json::Value& st, bool& done, std::string& detail,
+                 std::string& note, NVGcolor& noteColor, std::string& showPath,
+                 std::string& waits)
+    {
+        const json::Value& d     = st["dlc"];
+        const json::Value& items = d["items"];
+        std::string status       = d["status"].str();
+        std::string root         = d["root"].str();
+        bool held                = dumpInUse(open);
+        if (s.field.field) {
+            std::string chosen = shownChoice(open, "dlc", d["chosen"].str());
+            s.field.field->setText(chosen.empty() ? root : chosen);
+            s.field.field->setEnabled(!held);
+            enable(s.field.browse, !held);
+        }
+        std::string key;
+        for (size_t i = 0; i < items.size(); i++) {
+            key += items[i]["id"].str() + " " + items[i]["kind"].str() + " " +
+                   items[i]["why"].str() + " " + std::to_string(items[i]["bytes"].num()) + " " +
+                   std::to_string(items[i]["files"].num()) + "\n";
+        }
+        if (key != s.dlcFor) {
+            s.dlcFor = key;
+            clear(s.dlcList);
+            s.dlcLines.clear();
+            std::string folder = open;
+            for (size_t i = 0; i < items.size(); i++) {
+                const json::Value& it = items[i];
+                StepView::DlcLine l;
+                l.id         = it["id"].str();
+                // The game's own, with data or only unlocking content inside
+                // the game: copied when ticked.
+                bool content = it["kind"].str() != "refused";
+                // The game's own by index; one refused by its ID (another
+                // game's index says nothing).
+                std::string label = "DLC " + (it["kind"].str() == "refused"
+                                                  ? upperId(l.id)
+                                                  : std::to_string((long long)it["index"].num()));
+                auto row = hbox();
+                row->setAlignItems(brls::AlignItems::CENTER);
+                row->setMinHeight(CONTROL_HEIGHT);
+                if (content) {
+                    std::string id = l.id;
+                    l.check        = new Check(label, it["on"].truthy(),
+                                               [folder, id](bool on) { turnDlc(folder, id, on); });
+                    row->addView(l.check);
+                } else {
+                    // No tick box: the label where a tick box's label is.
+                    auto t = text(label, size::body, color::text3());
+                    t->setMarginLeft(CHECK_INDENT);
+                    row->addView(t);
+                }
+                auto room = new brls::Box();
+                room->setGrow(1);
+                row->addView(room);
+                long long files = (long long)it["files"].num();
+                std::string say = content ? sizeText(it["bytes"].num()) + ", " +
+                                                std::to_string(files) + (files == 1 ? " file" : " files")
+                                          : it["why"].str();
+                auto state = text(say, 13, color::text3());
+                state->setMarginLeft(gap::l);
+                state->setShrink(1);
+                row->addView(state);
+                s.dlcList->addView(row);
+                s.dlcLines.push_back(l);
+            }
+        }
+        std::vector<std::string> off = dlcOff(open);
+        // A connection test or a removal can take over a DLC turned on or
+        // off on the console (local.ini's dlc_off): the boxes wait for it.
+        bool ticksHeld = held || running("card") || running("remove:" + open);
+        int content = 0, ticked = 0;
+        for (auto& l : s.dlcLines) {
+            if (l.check) {
+                bool on = std::find(off.begin(), off.end(), l.id) == off.end();
+                content++;
+                ticked += on ? 1 : 0;
+                l.check->setChecked(on);
+                l.check->setEnabled(!ticksHeld);
+            }
+        }
+        showIf(s.dlcList, items.size() > 0);
+        // Ticked while there is a DLC to copy.
+        done = ticked > 0;
+        if (status == "missing") {
+            note      = "This folder is not there. If it is on another drive, connect it, then "
+                        "Refresh.";
+            noteColor = color::warn();
+        } else if (status != "found" && d["packages"].num() > 0) {
+            // NSP files where DLC folders were looked for.
+            detail = "No dumped DLC in this folder. NSP files are not read.";
+        } else if (status != "found") {
+            detail = !root.empty()                              ? "No DLC in this folder."
+                     : st["game"]["local"]["exefs"].str().empty() ? "No DLC chosen."
+                                                                  : "No DLC in your dump's folder.";
+        } else {
+            if (content > 0) {
+                detail = "Ticked DLC are copied with the game. The shader pack is built for all "
+                         "of them, ticked or not.";
+            }
+            showPath = root;
+        }
+        if (held && content > 0) {
+            waits = "Waits while the game's copy, modules fetch, shader build or movie "
+                    "re-encode runs.";
+        }
+    }
+
+    // The version choices are gone with the page body: a failed state read
+    // rebuilds it without them, and later fills must not reach the freed
+    // views.
     void forgetSections()
     {
-        clocks    = nullptr;
-        movieSize = movieFps = nullptr;
         versionBox = nullptr;
         versionRow = nullptr;
         versionKey.clear();
+        warnBox = nullptr;
+        warnKey.clear();
     }
 
     // The versions of a profile of several that the dump folder holds: one
@@ -1457,7 +1872,7 @@ class GamesTab : public brls::Box
         std::string key;
         for (size_t i = 0; i < ch.size(); i++) {
             long long v = (long long)ch[i]["version"].num();
-            labels.push_back(v == 0 ? "Base game" : "Update " + std::to_string(v));
+            labels.push_back(versionLabel(st["game"], v));
             paths.push_back(ch[i]["exefs"].str());
             key += paths.back() + "\n";
         }
@@ -1468,9 +1883,9 @@ class GamesTab : public brls::Box
         if (key != versionKey || !versionRow) {
             clear(versionBox);
             std::string folder = open;
-            versionRow = new Segmented(labels, -1, [folder, paths](int i) {
-                setLocal(folder, "exefs", paths[i]);
-            });
+            versionRow = new Segmented(
+                labels, -1, [folder, paths](int i) { setLocal(folder, "exefs", paths[i]); },
+                Layout::Stacked);
             versionBox->addView(versionRow);
             versionKey = key;
         }
@@ -1500,36 +1915,31 @@ class GamesTab : public brls::Box
             notice("Reading the game…", "", color::text2());
             return;
         }
-        // The steps on one line: the engine's, the handheld clocks before
-        // the title, the movie pack after the shader pack, the copy last.
-        // Those two have no number: the numbers (and the list's count) are
-        // the steps every game needs. An older checkout's engine knows
-        // neither of them.
+        // The steps on one line: the engine's, the DLC after the dump, the
+        // movie pack after the shader pack, the copy last. The DLC has no
+        // number: the numbers (and the list's count) are the steps every
+        // game needs, the movie pack among them since protocol 1.13. An
+        // older checkout's engine knows none of them.
+        warnBox = vbox();
+        body->addView(warnBox);
         auto p = new StepsPanel();
         p->setBackgroundColor(color::panel());
         p->setBorderColor(color::line());
         p->setBorderThickness(1);
         p->setCornerRadius(RADIUS);
         p->setPadding(gap::s, gap::s, gap::s, gap::s);
-        // As wide as text and its buttons read well together.
-        p->setMaxWidth(STEPS_MAX_WIDTH);
         std::vector<std::pair<std::string, std::string>> order; // id, name
-        bool clocksStep = st["game"]["local"].has("handheld_clocks");
         bool moviesStep = protocolMinor() >= 5;
         for (size_t i = 0; i < st["steps"].size(); i++) {
             std::string id = st["steps"][i]["id"].str();
-            if (id == "nsp" && clocksStep) {
-                order.push_back({ "clocks", "Handheld clocks" });
-                clocksStep = false;
-            }
             order.push_back({ id, stepName(id, st["steps"][i]["title"].str()) });
+            if (id == "dump" && dlcStep(st)) {
+                order.push_back({ "dlc", stepName("dlc", "") });
+            }
             if (id == "shaders" && moviesStep) {
                 order.push_back({ "movies", "Movie pack" });
                 moviesStep = false;
             }
-        }
-        if (clocksStep) {
-            order.push_back({ "clocks", "Handheld clocks" });
         }
         if (moviesStep) {
             order.push_back({ "movies", "Movie pack" });
@@ -1537,7 +1947,9 @@ class GamesTab : public brls::Box
         order.push_back({ "copy", stepName("copy", "") });
         int n = 0;
         for (const auto& o : order) {
-            bool numbered = o.first != "clocks" && o.first != "movies";
+            // The movie pack is needed as the shader pack is (protocol
+            // 1.13): numbered.
+            bool numbered = o.first != "dlc" && (o.first != "movies" || protocolMinor() >= 13);
             addStep(p, numbered ? ++n : 0, o.first, o.second);
         }
         body->addView(p);
@@ -1603,6 +2015,15 @@ class GamesTab : public brls::Box
         s.detail->setShrink(1);
         top->addView(s.detail);
         s.content->addView(top);
+        if (id == "movies") {
+            s.detail->setMinHeight(LINE_HEIGHT);
+        }
+        if (id == "movies" || id == "copy") {
+            s.warnLine = o2n::desk::body("");
+            s.warnLine->setTextColor(color::warn());
+            s.content->addView(s.warnLine);
+            showIf(s.warnLine, false);
+        }
         if (id == "nsp") {
             // The home-screen icon as chosen, at the top right beside the
             // title and the text (out of the flow: the gap to the buttons
@@ -1686,32 +2107,26 @@ class GamesTab : public brls::Box
             s.task     = "set:" + folder + ":exefs";
             s.busyText = "Checking the dump…";
         }
-        if (id == "clocks") {
-            // One choice per game, in local.ini; the copy takes it to the
-            // console in the game's game.ini.
-            clocks = new Segmented({ "Retail Performance", "Performance RAM 1600", "System Default" },
-                                   0, [folder](int i) {
-                                       setLocal(folder, "handheld_clocks",
-                                                i == 0 ? "retail" : clockIds()[i]);
-                                   });
-            clocks->setAlignSelf(brls::AlignSelf::FLEX_START);
-            clocks->setMarginTop(gap::xs);
-            s.content->addView(clocks);
-            s.task = "set:" + folder + ":handheld_clocks";
-        }
-        if (id == "movies" && protocolMinor() >= 6) {
-            movieSize = new Segmented(movieSizes(), 0, [folder](int i) {
-                setLocal(folder, "movie_size", movieSizes()[i]);
-            });
-            movieSize->setAlignSelf(brls::AlignSelf::FLEX_START);
-            movieSize->setMarginTop(gap::xs);
-            s.content->addView(movieSize);
-            movieFps = new Segmented({ "30 fps", "Original fps" }, 0, [folder](int i) {
-                setLocal(folder, "movie_fps", i == 0 ? "30" : "original");
-            });
-            movieFps->setAlignSelf(brls::AlignSelf::FLEX_START);
-            movieFps->setMarginTop(gap::s);
-            s.content->addView(movieFps);
+        if (id == "dlc") {
+            // Where the DLC dumps are: local.ini dlc, else the dump
+            // folder's dlc/ (the engine's choice, shown in the field).
+            s.field = pathField(
+                "The folder of your DLC dumps",
+                [this](std::function<void(const std::string&)> done) {
+                    const json::Value& st = task("state:" + open).result;
+                    std::string at        = st["dlc"]["root"].str();
+                    if (at.empty()) {
+                        at = st["game"]["dump_root"].str();
+                    }
+                    pickFolder("The folder of your DLC dumps", at, done);
+                },
+                [folder](const std::string& p) { pickedLocal(folder, "dlc", p); });
+            s.field.box->setMarginTop(gap::m);
+            s.content->addView(s.field.box);
+            s.dlcList = vbox();
+            s.dlcList->setMarginTop(gap::s);
+            s.content->addView(s.dlcList);
+            s.task = "set:" + folder + ":dlc";
         }
         // The buttons on one grid (all one width): first a slot for the
         // main action, which Open Setup (Open Console) takes while the step
@@ -1721,7 +2136,7 @@ class GamesTab : public brls::Box
         bool nups   = id == "dump" && protocolMinor() >= 7;
         int cells   = id == "nsp" || id == "shaders" ? 4
                       : id == "dump"                 ? (nups ? 3 : 1)
-                      : id == "clocks"               ? 0
+                      : id == "dlc"                  ? 1
                                                      : 2;
         s.buttonRow = new ButtonRow(cells);
         s.buttonRow->setMarginTop(gap::m);
@@ -1874,12 +2289,8 @@ class GamesTab : public brls::Box
             paths = { "icon" };
         } else if (s.id == "shaders") {
             paths = { "shader_pack" };
-        } else if (s.id == "movies") {
-            paths = { "movie_size", "movie_fps" };
         }
-        // A choice (the movie pack's) shows only a failed save: saving one
-        // is no work to show.
-        bool choice = s.id == "movies";
+        bool choice = false;
         for (const auto& path : paths) {
             std::string set = "set:" + open + ":" + path;
             const Task& t   = task(set);
@@ -1916,6 +2327,9 @@ class GamesTab : public brls::Box
         if (s.id == "dump") {
             return latest({ s.task, "nup:" + open });
         }
+        if (s.id == "dlc") {
+            return latest({ s.task, "set:" + open + ":dlc_off" });
+        }
         return s.task;
     }
 
@@ -1931,10 +2345,10 @@ class GamesTab : public brls::Box
         if (r.has("pushed") && r["pushed"].size() == 0) {
             return "Nothing to copy.";
         }
-        // Copy everything ends with the game data; the title went with the
-        // game just before.
+        // Copy everything ends with the game data or its DLC; the title
+        // went with the game before.
         const json::Value& g = task(copyKeys(open)[1]).result;
-        bool chain = key == copyKeys(open)[2];
+        bool chain = key == copyKeys(open)[2] || key == copyKeys(open)[3];
         std::string s = "Copied.";
         if (r["reinstall"].truthy() || (chain && g["reinstall"].truthy())) {
             bool first = r["first_title"].truthy() || (chain && g["first_title"].truthy());
@@ -1942,8 +2356,8 @@ class GamesTab : public brls::Box
                  " on the console (from /switch/ounce2nx/install).";
         }
         if (r["icon_changed"].truthy() || (chain && g["icon_changed"].truthy())) {
-            s += " Icon changed: empty the icon cache (settings app, System), then restart the "
-                 "console.";
+            s += " Icon changed: empty the HOME menu cache (settings app, System), then "
+                 "restart the console.";
         }
         return s;
     }
@@ -1966,7 +2380,7 @@ class GamesTab : public brls::Box
         // removal from the console on the copy step all the same).
         bool hidden = s.id == "copy" && copyInModules(st) && key.rfind("remove:", 0) != 0;
         // Saving a choice is no work to show: the choice shows at once.
-        bool busy = t.running && !hidden && s.id != "clocks";
+        bool busy = t.running && !hidden && s.id != "dlc";
         // A stop asked for is no failure (the shader step says it stopped).
         bool stopped = t.ran && !t.ok && !busy && !hidden && t.code == "stopped";
         bool failed  = t.ran && !t.ok && !busy && !hidden && t.code != "job_stopped" && !stopped;
@@ -1978,7 +2392,8 @@ class GamesTab : public brls::Box
         bool rebuildBlocked = done && step && (*step)["needs"].size() > 0;
         bool card = cardBusy(); // one card task at a time
         std::string detail, note, showPath;
-        NVGcolor noteColor = color::ok();
+        NVGcolor noteColor   = color::ok();
+        NVGcolor detailColor = color::text2();
         std::string waits;   // a passing wait, in the status line ("SD card busy.")
         std::string warning; // after the progress ("Little free space.")
         const json::Value& local = st["game"]["local"];
@@ -2011,12 +2426,27 @@ class GamesTab : public brls::Box
             } else if (canCopy && !stepDone(st, "dump")) {
                 detail = "Code and data need the dump.";
             }
+            std::string lack;
+            for (size_t i = 0; i < st["warnings"].size(); i++) {
+                std::string id = st["warnings"][i]["id"].str();
+                std::string what = id == "shaders" ? "the shader pack" : id == "movies" ? "the movie pack" : id;
+                lack += (lack.empty() ? "" : " and ") + what;
+            }
+            if (!lack.empty()) {
+                detail += std::string(detail.empty() ? "" : "\n") + "Without " + lack +
+                          " the game does not run right.";
+            }
             if (noConsole) {
                 detail += std::string(detail.empty() ? "" : "\n") + "Needs the console connection.";
             } else if (card && !busy) {
                 waits = "SD card busy.";
             }
             fillParts(s, st);
+            // Another version on the console: the code and game.ini are
+            // due (the engine counts them as changed).
+            std::string runs = consoleRuns(st);
+            s.warnLine->setText(runs);
+            showIf(s.warnLine, !runs.empty());
             s.buttons[0]->setLabel(copy.any ? "Copy what changed" : "Copy to the console");
             // A new pack or game.ini can go without a title. With
             // everything copied it stays on: another SD card gets it all
@@ -2033,15 +2463,17 @@ class GamesTab : public brls::Box
             if (t.ran && t.ok && !busy && !hidden) {
                 note = key.rfind("remove:", 0) == 0 ? removedText(t) : copiedText(key, nsp);
             }
-        } else if (s.id == "clocks") {
-            done          = true; // a choice is always in effect, the default too
-            std::string v = shownChoice(open, "handheld_clocks", local["handheld_clocks"].str());
-            if (clocks) {
-                clocks->setChosen(v == "memory_1600" ? 1 : v == "system" ? 2 : 0);
-            }
         } else if (s.id == "movies") {
-            done  = !local["movie_pack"].str().empty();
-            ready = fillMovies(s, st, t, busy, failed, stopped, note, noteColor, showPath);
+            // Checked: all in the pack, or none needs it; an engine before
+            // the check: a pack chosen.
+            done  = st.has("movies") ? moviesDone(st) : !local["movie_pack"].str().empty();
+            ready = fillMovies(s, st, t, busy, stopped, detail, detailColor, showPath);
+            // The DLC's movies, which the pack does not hold.
+            std::string dlcMovies = st["movies"]["dlc_text"].str();
+            s.warnLine->setText(dlcMovies);
+            showIf(s.warnLine, !dlcMovies.empty());
+        } else if (s.id == "dlc") {
+            fillDlc(s, st, done, detail, note, noteColor, showPath, waits);
         } else if (step) {
             detail = tidy((*step)["detail"].str());
             if (s.id == "dump") {
@@ -2049,7 +2481,7 @@ class GamesTab : public brls::Box
                 std::string root  = dumpFolders() ? st["game"]["dump_root"].str() : "";
                 // An extraction's dump shows at once, before the state is read again.
                 const Task& nt = task("nup:" + open);
-                if (nt.ran && nt.ok && nt.finished > task("state:" + open).finished &&
+                if (nt.ran && nt.ok && nt.finished > task("state:" + open).answered &&
                     nt.result.has("exefs")) {
                     exefs = nt.result["exefs"].str();
                     root  = dumpFolders() ? nt.result["root"].str() : "";
@@ -2072,7 +2504,10 @@ class GamesTab : public brls::Box
                 } else if (done) {
                     // base/exefs or updates/<version>/exefs of the dump folder.
                     std::string ver = baseName(dirName(exefs));
-                    detail   = (ver == "base" ? std::string("The base game") : "Update " + ver) +
+                    bool digits = !ver.empty() && ver.find_first_not_of("0123456789") == std::string::npos;
+                    detail = (ver == "base"   ? std::string("The base game")
+                              : digits && ver.size() <= 18 ? versionLabel(st["game"], std::stoll(ver))
+                                              : "Update " + ver) +
                              " from your dump's folder.";
                     showPath = root;
                 }
@@ -2153,7 +2588,10 @@ class GamesTab : public brls::Box
         s.title->setTextColor(lit ? color::text() : color::text2());
 
         s.detail->setText(detail);
-        showIf(s.detail, !detail.empty());
+        s.detail->setTextColor(detailColor);
+        // The movie pack's line is there from the start: the check's answer
+        // does not move its buttons.
+        showIf(s.detail, !detail.empty() || s.id == "movies");
         // A failure stays while the step runs again, until its result: the
         // steps below do not jump up and down.
         if (!busy) {
@@ -2274,8 +2712,8 @@ class GamesTab : public brls::Box
         s.stop->setLabel(stopping ? "Stopping…" : "Stop");
         // The row keeps its room (ButtonRow); not the modules step's while
         // its lines, with their own buttons, take the place.
-        s.buttonRow->setVisibility(s.id == "clocks" || onLines ? brls::Visibility::GONE
-                                                               : brls::Visibility::VISIBLE);
+        bool noRow = onLines || (s.id == "dlc" && showPath.empty());
+        s.buttonRow->setVisibility(noRow ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
         *s.stopKey = key;
     }
 
@@ -2424,8 +2862,9 @@ class GamesTab : public brls::Box
                 say = stat == "never"   ? "Not copied yet"
                        : id == "title"   ? "Not built yet"
                        : id == "ini"     ? "The profile cannot be read"
-                       : dumpSet         ? "Dump not found"
-                                         : "No dump chosen";
+                       : !dumpSet        ? "No dump chosen"
+                       : id == "dlc"     ? "DLC not found"
+                                         : "Dump not found";
                 l.mark->setIcon(glyph::TODO, color::text3());
             }
             l.label->setTextColor(stat == "missing" ? color::text2() : color::text());
@@ -2435,92 +2874,6 @@ class GamesTab : public brls::Box
     }
 };
 
-// The name a NUP file suggests: its own name without .nup and bracketed
-// parts ("Game [v65536].nup": "Game").
-std::string nameForNup(const std::string& path)
-{
-    std::string n = baseName(path), out;
-    if (n.size() > 4 && (n.compare(n.size() - 4, 4, ".nup") == 0 || n.compare(n.size() - 4, 4, ".NUP") == 0)) {
-        n.resize(n.size() - 4);
-    }
-    int depth = 0;
-    for (char c : n) {
-        depth += c == '[' ? 1 : 0;
-        if (!depth) {
-            out += c;
-        }
-        depth -= c == ']' && depth ? 1 : 0;
-    }
-    while (!out.empty() && out.back() == ' ') {
-        out.pop_back();
-    }
-    return out.empty() ? n : out;
-}
-
-// The name, then the engine makes the profile (new-game) and the game's page
-// opens; a NUP is extracted there, on its dump step.
-void addGame(const std::string& path, const std::string& guess, bool nup)
-{
-    ask("New game", "Its name on the home screen.", guess, "Add", [path, nup](const std::string& name) {
-        startTask("new-game", { "new-game", path, name }, [path, nup](const Task& t) {
-            if (!t.ok) {
-                alert("The game could not be added", errorText(t));
-                return;
-            }
-            std::string folder = t.result["folder"].str();
-            g_shown            = folder;
-            refreshGames();
-            if (g_live) {
-                g_live->openGame(folder);
-            }
-            if (nup) {
-                GamesTab::extractNupFor(folder, path);
-            }
-        });
-    });
-}
-
-// A game without a profile: from its dump folder or a NUP file.
-void startNewGame()
-{
-    // Opens beside the dump folders chosen so far.
-    std::string at;
-    const json::Value& games = task("games").result["games"];
-    for (size_t i = 0; i < games.size() && at.empty(); i++) {
-        std::string root = task("state:" + games[i]["folder"].str()).result["game"]["dump_root"].str();
-        at               = root.empty() ? "" : dirName(root);
-    }
-    auto folder = [at] {
-        pickFolder("The new game's dump folder", at, [](const std::string& path) {
-            if (!path.empty()) {
-                addGame(path, nameFor(path), false);
-            }
-        });
-    };
-    if (protocolMinor() < 11) { // an engine without NUPs in new-game
-        folder();
-        return;
-    }
-    choose(
-        "New game", "Where is the game's dump?", "A NUP file…",
-        [at] {
-            pickFile("The new game's NUP file", at, { "NUP file", "*.nup" }, [](const std::string& path) {
-                if (path.empty()) {
-                    return;
-                }
-                // The name the NUP gives, else the file's.
-                startTask("nup-info:new", { "nup-info", path }, [path](const Task& t) {
-                    if (!t.ok) {
-                        alert("The game could not be added", errorText(t));
-                        return;
-                    }
-                    std::string name = t.result["name"].str();
-                    addGame(path, name.empty() ? nameForNup(path) : name, true);
-                });
-            });
-        },
-        "A folder…", folder);
-}
 } // namespace
 
 brls::View* makeGamesTab()
@@ -2532,6 +2885,13 @@ void gamesShowList()
 {
     if (g_live) {
         g_live->showList();
+    }
+}
+
+void gamesChanged()
+{
+    if (g_live) {
+        g_live->listChanged();
     }
 }
 

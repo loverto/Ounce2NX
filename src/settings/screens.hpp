@@ -3,8 +3,15 @@
 
 #include <borealis.hpp>
 
+extern "C" {
+#include "o2n/content.h"
+}
+
 namespace o2n::ui
 {
+// Shared by the version switch dialog and the individual removal rows.
+std::string shortVersionLabel(const O2nContentVersion& v);
+
 brls::View* makeGameTab(int index);
 brls::View* makeConsoleTab();
 brls::View* makeAboutTab();
@@ -16,6 +23,11 @@ brls::Activity* mainActivity();
 // the focus on tab `focus` (or the last game's).
 void reloadTabs(int focus);
 
-// A game tab's Remove card: Remove files and Uninstall game (remove_page.cpp).
-brls::View* removeCard(int index);
+// A game tab's Remove card: Remove files and Uninstall game (remove_page.cpp);
+// *filesButton: its Remove files button.
+brls::View* removeCard(int index, brls::View** filesButton);
+// Where the game tab on screen is scrolled to (0 without one), and back
+// there with the focus on Remove files once the tabs are built anew.
+float shownGameOffset();
+void backToRemoveFiles(int index, float y);
 }

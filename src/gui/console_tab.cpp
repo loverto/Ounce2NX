@@ -2,7 +2,6 @@
 // folder), a connection test, the logs, and copying the settings app.
 #include <vector>
 
-#include "i18n.hpp"
 #include "desk.hpp"
 #include "engine.hpp"
 #include "pick.hpp"
@@ -154,14 +153,10 @@ class ConsoleTab : public brls::Box
         Page p = page();
         p.root->setGrow(1);
         addView(p.root);
-        pageHead(p.header, i18n::tr(i18n::Message::Console));
-        // The connection left, logs and the settings app right on a wide
-        // window.
-        auto cols = new Columns(1100);
-        p.column->addView(cols);
-        brls::Box* col = cols->main;
+        pageHead(p.header, "Console");
+        brls::Box* col = p.column;
 
-        auto t1 = sectionTitle(i18n::tr(i18n::Message::Connection));
+        auto t1 = sectionTitle("Connection");
         t1->setMarginTop(0);
         col->addView(t1);
         auto c = panel();
@@ -182,7 +177,7 @@ class ConsoleTab : public brls::Box
             saveAndCheck();
             fill();
         });
-        auto wayRow = formRow(i18n::tr(i18n::Message::CopyOver), way);
+        auto wayRow = formRow("Copy over", way);
         wayRow->setMarginTop(0);
         c->addView(wayRow);
 
@@ -201,16 +196,16 @@ class ConsoleTab : public brls::Box
         ftpBox = vbox();
         ftpBox->addView(about(ways()[0]));
         host = field("", [](const std::string& v) { settings().host = v; });
-        ftpBox->addView(formRow(i18n::tr(i18n::Message::Address), host));
+        ftpBox->addView(formRow("Address", host));
         port = field("5000", [](const std::string& v) { settings().port = v; });
         port->setGrow(0);
-        port->setWidth(120);
-        ftpBox->addView(formRow(i18n::tr(i18n::Message::Port), port));
+        port->setWidth(FIELD_WIDTH_SMALL);
+        ftpBox->addView(formRow("Port", port));
         user = field("anonymous", [](const std::string& v) { settings().user = v; });
-        ftpBox->addView(formRow(i18n::tr(i18n::Message::User), user));
-        pass = field(i18n::tr(i18n::Message::None), [](const std::string& v) { settings().pass = v; });
+        ftpBox->addView(formRow("User", user));
+        pass = field("None", [](const std::string& v) { settings().pass = v; });
         pass->setSecret(true);
-        ftpBox->addView(formRow(i18n::tr(i18n::Message::Password), pass));
+        ftpBox->addView(formRow("Password", pass));
         for (const auto& w : ways()) {
             if (std::string(w.id) == "ftp") {
                 wayBox->addPage(ftpBox);
@@ -226,9 +221,9 @@ class ConsoleTab : public brls::Box
         auto folderBox = vbox();
         folderBox->addView(about(ways().back()));
         folder = pathField(
-            i18n::tr(i18n::Message::TheSdCardOrAFolderThatStandsInForIt),
+            "The SD card, or a folder that stands in for it",
             [this](std::function<void(const std::string&)> done) {
-                pickFolder(i18n::tr(i18n::Message::TheSdCard), folderPath, done);
+                pickFolder("The SD card", folderPath, done);
             },
             [this, a = alive](const std::string& p) {
                 if (p.empty()) {
@@ -242,7 +237,7 @@ class ConsoleTab : public brls::Box
                 }
             });
         folder.box->setGrow(1);
-        folderBox->addView(formRow(i18n::tr(i18n::Message::CardFolder), folder.box));
+        folderBox->addView(formRow("Card folder", folder.box));
         folderNote = new StatusLine();
         folderNote->setMarginLeft(LABEL_W);
         folderNote->setMarginTop(gap::s);
@@ -253,13 +248,17 @@ class ConsoleTab : public brls::Box
         auto actions = hbox();
         actions->setMarginTop(gap::m);
         actions->setMarginLeft(LABEL_W);
-        test = button(i18n::tr(i18n::Message::TestTheConnection), Kind::Primary, [] {
+        test = button("Test the connection", Kind::Primary, [] {
             g_testedFor = connection();
             startTask("card", { "card" }, [](const Task& t) {
-                // Games with parts removed on the console since the copy.
-                const json::Value& dropped = t.result["dropped"];
-                for (size_t i = 0; i < dropped.o.size(); i++) {
-                    refreshGame(dropped.o[i].first);
+                // Games with parts removed on the console since the copy,
+                // and games whose DLC or version the console changed
+                // (protocol 1.14).
+                for (const char* k : { "dropped", "followed" }) {
+                    const json::Value& games = t.result[k];
+                    for (size_t i = 0; i < games.o.size(); i++) {
+                        refreshGame(games.o[i].first);
+                    }
                 }
             });
         });
@@ -275,18 +274,16 @@ class ConsoleTab : public brls::Box
         c->addView(resultProblem);
         col->addView(c);
 
-        brls::Box* side = cols->side;
-        auto t2         = sectionTitle(i18n::tr(i18n::Message::Logs));
-        t2->setMarginTop(0);
-        side->addView(t2);
+        brls::Box* side = p.column;
+        side->addView(sectionTitle("Logs"));
         auto lc = panel();
-        lc->addView(body(i18n::tr(i18n::Message::RuntimeLogsAndCrashReportsWithAddressesAndSerials)));
+        lc->addView(body("Runtime logs and crash reports (with addresses and serials)."));
         auto r3 = hbox();
         r3->setMarginTop(gap::m);
-        fetchLogs = button(i18n::tr(i18n::Message::FetchLogs), Kind::Secondary,
+        fetchLogs = button("Fetch logs", Kind::Secondary,
                            [] { startTask("pull-logs", { "pull-logs" }); });
         r3->addView(fetchLogs);
-        openLogs = button(i18n::tr(i18n::Message::ShowInFolder), Kind::Secondary, [] {
+        openLogs = button("Show in folder", Kind::Secondary, [] {
             const Task& t = task("pull-logs");
             if (t.ok) {
                 openFolder(t.result["dir"].str());
@@ -303,16 +300,16 @@ class ConsoleTab : public brls::Box
         lc->addView(logsProblem);
         side->addView(lc);
 
-        side->addView(sectionTitle(i18n::tr(i18n::Message::SettingsApp)));
+        side->addView(sectionTitle("Settings app"));
         auto sc = panel();
-        sc->addView(body(i18n::tr(i18n::Message::StartsFromTheHomebrewMenu)));
+        sc->addView(body("Starts from the homebrew menu."));
         auto r4 = hbox();
         r4->setMarginTop(gap::m);
-        copyApp = button(i18n::tr(i18n::Message::CopyTheSettingsApp), Kind::Secondary,
+        copyApp = button("Copy the settings app", Kind::Secondary,
                          [] { startTask("push-settings", { "push-settings" }); });
         r4->addView(copyApp);
         // Not built yet: Setup builds it.
-        buildApp = button(i18n::tr(i18n::Message::OpenSetup), Kind::Secondary, [] { goTo(Screen::Setup); });
+        buildApp = button("Open Setup", Kind::Secondary, [] { goTo(Screen::Setup); });
         buildApp->setMarginLeft(gap::s);
         r4->addView(buildApp);
         sc->addView(r4);
@@ -355,7 +352,7 @@ class ConsoleTab : public brls::Box
     TextField* field(const std::string& placeholder, std::function<void(const std::string&)> set)
     {
         auto f = new TextField(placeholder);
-        f->setMaxWidth(440);
+        f->setMaxWidth(FIELD_WIDTH);
         f->onCommit([this, set](const std::string& v) {
             set(v);
             saveAndCheck();

@@ -7,7 +7,6 @@
 #include <cstring>
 #include <filesystem>
 
-#include "i18n.hpp"
 #include "desk.hpp"
 #include "engine.hpp"
 #include "kit.hpp"
@@ -23,7 +22,6 @@ int main(int argc, char* argv[])
             brls::Logger::setLogLevel(brls::LogLevel::LOG_DEBUG);
         }
     }
-    i18n::initialize();
     loadSettings();
     // O2N_GUI_REPO: a checkout for this run only (tests, screenshots).
     if (const char* r = std::getenv("O2N_GUI_REPO")) {
@@ -66,9 +64,9 @@ int main(int argc, char* argv[])
         if (o2n::desk::dialogOpen()) {
             return true;
         }
-        o2n::desk::confirm(i18n::tr(i18n::Message::CloseOunce2nx),
-                           o2n::gui::joinAnd(work) + i18n::tr(i18n::Message::WouldStop),
-                           i18n::tr(i18n::Message::StopAndClose), [] { o2n::desk::closeWindow(); }, true);
+        o2n::desk::confirm("Close Ounce2NX?",
+                           o2n::gui::joinAnd(work) + " would stop.",
+                           "Stop and close", [] { o2n::desk::closeWindow(); }, true);
         return true;
     });
     o2n::desk::setEscapeHandler([] { o2n::gui::gamesShowList(); });

@@ -51,6 +51,9 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Read at configure time: a change of version.h configures the build again,
+# so an old build folder does not keep the old version.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${O2N_ROOT}/include/o2n/version.h")
 file(STRINGS "${O2N_ROOT}/include/o2n/version.h" O2N_VERSION_LINE REGEX "O2N_VERSION")
 string(REGEX MATCH "\"([^\"]+)\"" _ "${O2N_VERSION_LINE}")
 set(O2N_VERSION "${CMAKE_MATCH_1}")
@@ -76,7 +79,9 @@ add_library(o2n_common STATIC
     ${O2N_ROOT}/src/common/bisect.c
     ${O2N_ROOT}/src/common/dump.c
     ${O2N_ROOT}/src/common/npdm.c
-    ${O2N_ROOT}/src/common/remove.c)
+    ${O2N_ROOT}/src/common/remove.c
+    ${O2N_ROOT}/src/common/dlc.c
+    ${O2N_ROOT}/src/common/content.c)
 target_include_directories(o2n_common PUBLIC ${O2N_ROOT}/include)
 target_compile_definitions(o2n_common PRIVATE _GNU_SOURCE _FILE_OFFSET_BITS=64 O2N_LOCALIZE_SETTINGS)
 target_compile_options(o2n_common PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
@@ -141,8 +146,8 @@ else()
 endif()
 add_executable(o2n-settings ${O2N_UI_SOURCES})
 add_dependencies(o2n-settings o2n_settings_resources)
-# Distribution revision for Settings only; the game runtime keeps O2N_VERSION.
-set(O2N_SETTINGS_VERSION "0.1.4.2")
+# Independent distribution revision for Settings, not for the game runtime.
+set(O2N_SETTINGS_VERSION "${O2N_VERSION}.1")
 target_compile_definitions(o2n-settings PRIVATE O2N_UI_VERSION="${O2N_SETTINGS_VERSION}")
 target_compile_options(o2n-settings PRIVATE -ffunction-sections -fdata-sections -Wall
     -Wno-unused-parameter)
