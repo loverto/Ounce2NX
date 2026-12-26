@@ -2,31 +2,42 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 
 namespace
 {
-// The model's only format argument is an unsigned number. Refuse any
-// other '%' directive (and a different arity) before passing it to C.
-std::size_t unsignedFields(std::string_view format)
+// Only the model's bare %u and %s are allowed, with the same argument
+// types in the same order. o2n_snprintf reads the arguments directly.
+bool sameFormat(std::string_view text, std::string_view english)
 {
-    std::size_t count = 0;
-    for (std::size_t pos = format.find('%'); pos != format.npos; pos = format.find('%', pos + 2)) {
-        if (pos + 1 >= format.size() || format[pos + 1] != 'u')
-            return std::string_view::npos;
-        ++count;
+    for (;;) {
+        const auto i = text.find('%');
+        const auto j = english.find('%');
+        if (i == text.npos || j == english.npos)
+            return i == j;
+        if (i + 1 == text.size() || j + 1 == english.size() ||
+            (text[i + 1] != 'u' && text[i + 1] != 's') || text[i + 1] != english[j + 1])
+            return false;
+        text.remove_prefix(i + 2);
+        english.remove_prefix(j + 2);
     }
-    return count;
 }
 }
 
 extern "C" const char* o2n_settings_message(const char* key, const char* english)
 {
-    thread_local std::string text;
-    const std::string path = std::string("o2n_settings/settings_model/") + key;
-    text = brls::getStr(path);
-    if (text == path || unsignedFields(text) != unsignedFields(english))
+    if (!key)
         return english;
-    return text.c_str();
+    const std::string path = std::string("o2n_settings/settings_model/") + key;
+    auto text = brls::internal::getRawStr(path);
+    if (text == path || text.empty() || text.find('\0') != text.npos || !sameFormat(text, english))
+        return english;
+
+    // A single snprintf can use both a translated format and a translated
+    // name. Intern only fixed catalog strings; rehashing preserves references.
+    thread_local std::unordered_set<std::string> messages;
+    return messages.insert(std::move(text)).first->c_str();
 }
 
 namespace o2n::ui

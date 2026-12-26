@@ -3,7 +3,7 @@
   "cancel": "취소",
   "delete": "삭제",
   "exit": "종료",
-  "exit_hint": "이 앱을 종료할까요?",
+  "exit_hint": "Ounce2NX를 종료할까요?",
   "input": "입력하세요…",
   "left": "왼쪽",
   "off": "끄기",
@@ -12,5 +12,7 @@
   "open": "열기",
   "right": "오른쪽",
   "save": "저장",
+  "start_game": "게임 시작",
+  "start_hint": "게임을 시작할까요?",
   "submit": "제출"
 }

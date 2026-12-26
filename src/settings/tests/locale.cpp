@@ -20,5 +20,10 @@ int main()
         {"", "en-US"}, {"C.UTF-8", "en-US"}, {"ar-SY", "en-US"},
         {"pl-PL", "en-US"}, {"fruity", "en-US"},
     };
-    for (const auto& [tag, want] : cases) assert(settingsLocale(tag) == want);
+    for (const auto& [tag, want] : cases) {
+        auto ui = settingsLocale(tag);
+        assert(ui == want);
+        assert(o2n::ui::resourceLocale(ui, false) == want);
+        assert(o2n::ui::resourceLocale(ui, true) == std::string(want) + "-title");
+    }
 }

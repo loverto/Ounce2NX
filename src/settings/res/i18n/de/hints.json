@@ -3,7 +3,7 @@
   "cancel": "Abbrechen",
   "delete": "Löschen",
   "exit": "Beenden",
-  "exit_hint": "Diese App beenden?",
+  "exit_hint": "Ounce2NX beenden?",
   "input": "Text eingeben…",
   "left": "Links",
   "off": "Aus",
@@ -12,5 +12,7 @@
   "open": "Öffnen",
   "right": "Rechts",
   "save": "Speichern",
+  "start_game": "Spiel starten",
+  "start_hint": "Spiel starten?",
   "submit": "Absenden"
 }

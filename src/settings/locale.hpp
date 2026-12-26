@@ -28,4 +28,11 @@ inline std::string_view settingsLocale(std::string_view requested)
     }
     return "en-US";
 }
+
+// A title owns the return path. Its + action and exit question say
+// "Start game", while opening the NRO directly must still say "Exit".
+inline std::string resourceLocale(std::string_view locale, bool fromTitle)
+{
+    return std::string(locale) + (fromTitle ? "-title" : "");
+}
 } // namespace o2n::ui

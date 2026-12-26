@@ -3,7 +3,7 @@
   "cancel": "取消",
   "delete": "刪除",
   "exit": "結束",
-  "exit_hint": "要結束此應用程式嗎？",
+  "exit_hint": "要結束 Ounce2NX 嗎？",
   "input": "請輸入…",
   "left": "左",
   "off": "關",
@@ -12,5 +12,7 @@
   "open": "開啟",
   "right": "右",
   "save": "儲存",
+  "start_game": "啟動遊戲",
+  "start_hint": "要啟動遊戲嗎？",
   "submit": "送出"
 }

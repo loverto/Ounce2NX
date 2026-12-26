@@ -66,7 +66,7 @@ add_subdirectory("${BOREALIS_LIBRARY}" borealis EXCLUDE_FROM_ALL)
 # Our notification manager in place of borealis's GPL-3.0 one.
 include("${O2N_ROOT}/src/borealis_notify/notification_manager.cmake")
 
-# --- the shared C code (settings, game.ini, dump discovery) ----------------
+# --- the shared C code (settings, game.ini, dump discovery, file check) ----
 add_library(o2n_common STATIC
     ${O2N_ROOT}/src/common/config.c
     ${O2N_ROOT}/src/common/settings_model.c
@@ -81,7 +81,18 @@ add_library(o2n_common STATIC
     ${O2N_ROOT}/src/common/npdm.c
     ${O2N_ROOT}/src/common/remove.c
     ${O2N_ROOT}/src/common/dlc.c
-    ${O2N_ROOT}/src/common/content.c)
+    ${O2N_ROOT}/src/common/content.c
+    ${O2N_ROOT}/src/common/settings_start.c
+    ${O2N_ROOT}/src/common/codec.c
+    ${O2N_ROOT}/src/common/nso.c
+    ${O2N_ROOT}/src/common/romfs.c
+    ${O2N_ROOT}/src/common/packed.c
+    ${O2N_ROOT}/src/common/hbnro.c
+    ${O2N_ROOT}/src/common/one_nro.c
+    ${O2N_ROOT}/src/common/filecheck.c
+    ${O2N_ROOT}/src/common/nsp_install.c
+    ${O2N_ROOT}/src/common/nsp_link.c
+    ${O2N_ROOT}/src/common/mtp.c)
 target_include_directories(o2n_common PUBLIC ${O2N_ROOT}/include)
 target_compile_definitions(o2n_common PRIVATE _GNU_SOURCE _FILE_OFFSET_BITS=64 O2N_LOCALIZE_SETTINGS)
 target_compile_options(o2n_common PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
@@ -96,14 +107,15 @@ set(O2N_RES_STAMP "${CMAKE_BINARY_DIR}/resources.stamp")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 file(GLOB O2N_LICENSE_TEXTS CONFIGURE_DEPENDS "${O2N_ROOT}/third_party/licenses/*.txt")
 list(APPEND O2N_LICENSE_TEXTS "${O2N_ROOT}/scripts/collect-licenses.py")
-file(GLOB_RECURSE O2N_PROFILES CONFIGURE_DEPENDS "${O2N_ROOT}/games/*/patches/*.ini" "${O2N_ROOT}/games/*/profile.ini")
-set(O2N_LOCALE_CHECK "${O2N_ROOT}/scripts/check-settings-locales.py")
+set(O2N_CATALOG_CHECK "${O2N_ROOT}/scripts/check-settings-locales.py")
+file(GLOB_RECURSE O2N_PROFILES CONFIGURE_DEPENDS "${O2N_ROOT}/games/*.ini")
+file(GLOB O2N_STRINGS CONFIGURE_DEPENDS "*.cpp" "*.hpp")
 set(O2N_RES_COMMANDS
-    COMMAND "${Python3_EXECUTABLE}" -I "${O2N_LOCALE_CHECK}"
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${O2N_RES}/i18n"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${BOREALIS_DIR}/resources/material" "${O2N_RES}/material"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${BOREALIS_DIR}/resources/img/sys" "${O2N_RES}/img/sys"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/res" "${O2N_RES}"
+    COMMAND "${Python3_EXECUTABLE}" -I "${O2N_CATALOG_CHECK}" --title-copies "${O2N_RES}/i18n"
     # The licences of what the NRO contains, with their index
     # (scripts/collect-licenses.py, docs/licences.md).
     COMMAND "${Python3_EXECUTABLE}" -I "${O2N_ROOT}/scripts/collect-licenses.py" settings
@@ -118,10 +130,9 @@ endif()
 add_custom_command(OUTPUT "${O2N_RES_STAMP}"
     ${O2N_RES_COMMANDS}
     COMMAND ${CMAKE_COMMAND} -E touch "${O2N_RES_STAMP}"
-    DEPENDS ${O2N_OWN_RES} ${O2N_LICENSE_TEXTS} "${O2N_LOCALE_CHECK}"
-        "${O2N_ROOT}/src/common/settings_model.c" "${O2N_ROOT}/scripts/settings-profile-text.py"
-        ${O2N_PROFILES}
-        console_tab.cpp game_tab.cpp remove_page.cpp model_locale.cpp
+    DEPENDS ${O2N_OWN_RES} ${O2N_LICENSE_TEXTS} ${O2N_PROFILES} ${O2N_STRINGS}
+            "${O2N_CATALOG_CHECK}" "${O2N_ROOT}/scripts/settings-profile-text.py"
+            "${O2N_ROOT}/src/common/settings_model.c"
     COMMENT "Assembling the settings app's resources")
 add_custom_target(o2n_settings_resources DEPENDS "${O2N_RES_STAMP}")
 if(PLATFORM_SWITCH)
@@ -134,21 +145,44 @@ set(O2N_UI_SOURCES
     model_locale.cpp
     kit.cpp
     games.cpp
+    game_icon.cpp
+    home.cpp
     game_tab.cpp
     console_tab.cpp
     remove_page.cpp
+    check_page.cpp
+    install_page.cpp
+    transfer_page.cpp
     script.cpp)
 if(PLATFORM_SWITCH)
-    list(APPEND O2N_UI_SOURCES platform_switch.c
+    list(APPEND O2N_UI_SOURCES platform_switch.c install_switch.c usb_switch.c
         "${BOREALIS_LIBRARY}/lib/platforms/switch/switch_wrapper.c")
 else()
     list(APPEND O2N_UI_SOURCES platform_desktop.c)
 endif()
+# The network pack version the runtime accepts, for the Frame generation
+# row (third_party/limitlessnx).
+set(O2N_LFG_CONVERT "${O2N_ROOT}/third_party/limitlessnx/tools/lsfg_convert")
+if(EXISTS "${O2N_LFG_CONVERT}/abi.py")
+    file(GLOB O2N_LFG_CONVERT_PY CONFIGURE_DEPENDS "${O2N_LFG_CONVERT}/*.py")
+    set(O2N_LFG_ABI "${CMAKE_BINARY_DIR}/lfg/limitless_network_abi.h")
+    add_custom_command(OUTPUT "${O2N_LFG_ABI}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/lfg"
+        COMMAND "${Python3_EXECUTABLE}" -I "${O2N_LFG_CONVERT}/abi.py" --header "${O2N_LFG_ABI}"
+        COMMAND ${CMAKE_COMMAND} -E touch "${O2N_LFG_ABI}"
+        DEPENDS ${O2N_LFG_CONVERT_PY} VERBATIM)
+    list(APPEND O2N_UI_SOURCES "${O2N_LFG_ABI}")
+endif()
 add_executable(o2n-settings ${O2N_UI_SOURCES})
+if(O2N_LFG_ABI)
+    target_include_directories(o2n-settings PRIVATE "${CMAKE_BINARY_DIR}/lfg")
+    target_compile_definitions(o2n-settings PRIVATE O2N_FG_ABI=1)
+endif()
 add_dependencies(o2n-settings o2n_settings_resources)
-# Independent distribution revision for Settings, not for the game runtime.
+# This revision is for the community Settings NRO only. Do not bump the
+# runtime version or change how two NROs with the same version are compared.
 set(O2N_SETTINGS_VERSION "${O2N_VERSION}.1")
-target_compile_definitions(o2n-settings PRIVATE O2N_UI_VERSION="${O2N_SETTINGS_VERSION}")
+target_compile_definitions(o2n-settings PRIVATE O2N_UI_VERSION="${O2N_SETTINGS_VERSION}" O2N_LOCALIZE_SETTINGS)
 target_compile_options(o2n-settings PRIVATE -ffunction-sections -fdata-sections -Wall
     -Wno-unused-parameter)
 target_link_libraries(o2n-settings PRIVATE borealis o2n_common)
@@ -159,9 +193,11 @@ else()
     add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/Ounce2NX.nro"
         COMMAND ${NX_NACPTOOL_EXE} --create "Ounce2NX settings" "Ounce2NX contributors"
                 "${O2N_SETTINGS_VERSION}" o2n-settings.nacp
+        COMMAND "${Python3_EXECUTABLE}" -I "${O2N_ROOT}/scripts/stamp-nacp.py" "${O2N_ROOT}"
+                o2n-settings.nacp
         COMMAND ${NX_ELF2NRO_EXE} o2n-settings.elf Ounce2NX.nro --icon=${O2N_ICON}
                 --nacp=o2n-settings.nacp --romfsdir=${O2N_RES}
-        DEPENDS o2n-settings "${O2N_RES_STAMP}" "${O2N_ICON}"
+        DEPENDS o2n-settings "${O2N_RES_STAMP}" "${O2N_ICON}" "${O2N_ROOT}/scripts/stamp-nacp.py"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         COMMENT "Building Ounce2NX.nro")
     add_custom_target(o2n_settings_nro ALL DEPENDS "${CMAKE_BINARY_DIR}/Ounce2NX.nro")

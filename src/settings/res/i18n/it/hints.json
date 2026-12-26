@@ -3,7 +3,7 @@
   "cancel": "Annulla",
   "delete": "Elimina",
   "exit": "Esci",
-  "exit_hint": "Uscire da questa applicazione?",
+  "exit_hint": "Uscire da Ounce2NX?",
   "input": "Inserisci testo…",
   "left": "Sinistra",
   "off": "No",
@@ -12,5 +12,7 @@
   "open": "Apri",
   "right": "Destra",
   "save": "Salva",
+  "start_game": "Avvia gioco",
+  "start_hint": "Avviare il gioco?",
   "submit": "Invia"
 }

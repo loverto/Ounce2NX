@@ -3,7 +3,7 @@
   "cancel": "Annuleren",
   "delete": "Verwijderen",
   "exit": "Afsluiten",
-  "exit_hint": "Deze app afsluiten?",
+  "exit_hint": "Ounce2NX afsluiten?",
   "input": "Voer tekst in…",
   "left": "Links",
   "off": "Uit",
@@ -12,5 +12,7 @@
   "open": "Openen",
   "right": "Rechts",
   "save": "Opslaan",
+  "start_game": "Spel starten",
+  "start_hint": "Het spel starten?",
   "submit": "Verzenden"
 }

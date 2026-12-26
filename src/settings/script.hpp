@@ -4,5 +4,4 @@
 namespace o2n::ui::script
 {
 void start();
-bool passed();
 }

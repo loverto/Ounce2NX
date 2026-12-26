@@ -3,7 +3,7 @@
   "cancel": "Annuler",
   "delete": "Supprimer",
   "exit": "Quitter",
-  "exit_hint": "Quitter cette application ?",
+  "exit_hint": "Quitter Ounce2NX ?",
   "input": "Saisissez du texte…",
   "left": "Gauche",
   "off": "Désactivé",
@@ -12,5 +12,7 @@
   "open": "Ouvrir",
   "right": "Droite",
   "save": "Enregistrer",
+  "start_game": "Démarrer le jeu",
+  "start_hint": "Démarrer le jeu ?",
   "submit": "Envoyer"
 }
