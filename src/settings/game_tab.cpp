@@ -21,6 +21,7 @@ extern "C" {
 #include "o2n/packed.h"
 #include "o2n/settings_model.h"
 #include "o2n/util.h"
+#include "o2n/version.h"
 #ifdef O2N_FG_ABI
 #include "limitless_network_abi.h"
 #endif
@@ -219,7 +220,7 @@ class SettingsPage : public Pane
             const Game& g = games()[m->index];
             addText(!m->packed ? brls::getStr("o2n_settings/game_tab/files_missing")
                     : stat((g.dir() + "/" + O2N_GAME_INFO_NAME).c_str(), &st) == 0
-                        ? brls::getStr("o2n_settings/game_tab/restore_remove", uninstallTitle(g))
+                        ? brls::getStr("o2n_settings/game_tab/restore_remove", ROW_REMOVE_ALL())
                         : brls::getStr("o2n_settings/game_tab/restore_start"),
                     color::warn());
         } else if (m->running) {
@@ -585,7 +586,7 @@ class OptionsPage : public SettingsPage
         r->onPress([=, folder = m->folder] {
             // Asked once the list has closed: a dialog opened while it
             // closes would close with it.
-            openList(ROW_VERSION(), names, current < 0 ? 0 : current, [](int) {}, [=](int i) {
+            openList(ROW_VERSION(), names, current, [](int) {}, [=](int i) {
                 if (i != current) {
                     askSwitch(folder, dirs[i], questions[i]);
                 }
@@ -725,6 +726,28 @@ class ExtrasPage : public SettingsPage
 
 // --- Files -----------------------------------------------------------------------
 
+// "shader pack, menu pictures": the desktop app's names of the parts.
+std::string partNames(const std::vector<Part>& parts)
+{
+    const std::string names[] = {brls::getStr("o2n_settings/game_tab/rebuild_shaders"),
+                                 brls::getStr("o2n_settings/game_tab/rebuild_movies"),
+                                 brls::getStr("o2n_settings/game_tab/rebuild_pictures")};
+    std::string s;
+    for (Part p : parts) {
+        s += (s.empty() ? "" : ", ") + names[(int)p];
+    }
+    return s;
+}
+
+// What to do on the computer: the desktop app's steps for these parts, of
+// which the title is always the last.
+void askRebuild(const Game& g)
+{
+    alert(localizedQuestion(brls::internal::getRawStr("o2n_settings/game_tab/rebuild_desktop"),
+                            g.displayName()),
+          brls::getStr("o2n_settings/game_tab/rebuild_install"));
+}
+
 class FilesPage : public SettingsPage
 {
   public:
@@ -734,6 +757,18 @@ class FilesPage : public SettingsPage
         int at = m->index;
         // The files of a packed game's title are open only to that title.
         bool all = !g.packed || (startedByTitle() && titleGame() == at);
+        if (!g.rebuild.empty()) {
+            addAction(ROW_REBUILD(), Row::Kind::Action, "",
+                      [at] { askRebuild(games()[at]); });
+            find(ROW_REBUILD())->setValue(partNames(g.rebuild));
+            find(ROW_REBUILD())->setWarning(true);
+        }
+        if (g.installed == 1 && g.old && canUpdateTitles()) {
+            addAction(ROW_UPDATE_TITLE(), Row::Kind::Action, "",
+                      [at] { updateTitle(at); });
+            find(ROW_UPDATE_TITLE())->setValue(
+                brls::getStr("o2n_settings/game_tab/version_available", O2N_VERSION), true);
+        }
         addAction(ROW_CHECK_FILES(), Row::Kind::Action,
                   all ? brls::getStr("o2n_settings/game_tab/check_all")
                       : brls::getStr("o2n_settings/game_tab/check_sd"),
@@ -741,14 +776,17 @@ class FilesPage : public SettingsPage
         addAction(ROW_REMOVE_FILES(), Row::Kind::Action,
                   brls::getStr("o2n_settings/game_tab/remove_files_hint"),
                   [at] { openRemoveFiles(at); });
-        addAction(uninstallTitle(g), Row::Kind::Danger,
+        addAction(ROW_REMOVE_ALL(), Row::Kind::Danger,
                   g.packed ? brls::getStr("o2n_settings/game_tab/keep_installed")
-                           : brls::getStr("o2n_settings/game_tab/uninstall_hint"),
-                  [at] { uninstallGame(at); });
+                           : brls::getStr("o2n_settings/game_tab/remove_all_hint"),
+                  [at] { removeAllFiles(at); });
 
         group(brls::getStr("o2n_settings/game_tab/details"));
         if (m->loaded) {
             addFact(brls::getStr("o2n_settings/game_tab/title_id"), hex16(m->gi->title_id));
+        }
+        if (!g.built.empty()) {
+            addFact(brls::getStr("o2n_settings/game_tab/title_built_with"), g.built, g.old);
         }
         // With versions to choose from, Game shows the one that boots.
         for (uint32_t k = 0; !g.packed && !m->versions && k < m->onCard.count; k++) {
@@ -780,10 +818,11 @@ class FilesPage : public SettingsPage
         add(r);
     }
 
-    void addFact(const std::string& title, const std::string& value)
+    void addFact(const std::string& title, const std::string& value, bool warning = false)
     {
         auto r = new Row(title, Row::Kind::Fact);
         r->setValue(value);
+        r->setWarning(warning);
         add(r);
     }
 };

@@ -1,6 +1,5 @@
-// Remove files: a game's files on the SD card, by part. Uninstall game, or
-// Remove all for a packed game, whose game stays in its installed title:
-// all of them. What may go and in which order is o2n/remove.h; this file
+// Remove files: a game's files on the SD card, by part. Remove all files:
+// all of them. The installed title stays. What may go and in which order is o2n/remove.h; this file
 // only draws it. The deletes run off the UI thread.
 #include <atomic>
 #include <cstring>
@@ -64,22 +63,11 @@ bool only(const O2nRemovePlan& p, const char* name)
     return p.count > 0;
 }
 
-// The file name of the game's title in install/, "" when not known.
-std::string titleOf(const Game& g)
-{
-    if (!g.hasInfo) {
-        return "";
-    }
-    char t[O2N_NAME_MAX];
-    o2n_title_file_name(g.info->name, g.folder.c_str(), t, sizeof(t));
-    return t;
-}
-
 // --- The deletes -------------------------------------------------------------
 
 struct Job
 {
-    std::string folder, title;
+    std::string folder;
     O2nRemovePlan plan;
     std::atomic<uint32_t> removed{0};
     std::atomic<bool> finished{false}; // set before the dialog closes
@@ -125,7 +113,7 @@ void runJob(std::shared_ptr<Job> job, std::function<void(Job&)> after)
     d->open();
     brls::async([job, d, after] {
         job->ok = o2n_remove_run(
-                      root().c_str(), job->folder.c_str(), job->title.c_str(), &job->plan,
+                      root().c_str(), job->folder.c_str(), &job->plan,
                       [](void* ctx, uint32_t n) {
                           auto j = static_cast<Job*>(ctx);
                           j->removed = n;
@@ -181,8 +169,6 @@ std::string partLabel(unsigned part)
         return brls::getStr("o2n_settings/files/part_logs");
     case O2N_RM_SETTINGS:
         return brls::getStr("o2n_settings/files/part_settings");
-    case O2N_RM_TITLE:
-        return brls::getStr("o2n_settings/files/part_title");
     default:
         return o2n_remove_title(part); // versions and DLC get individual labels below
     }
@@ -215,8 +201,6 @@ std::string itemHelp(const Item& i, bool packed, bool runtimeFile)
         return brls::getStr("o2n_settings/files/log_help");
     case O2N_RM_SETTINGS:
         return brls::getStr("o2n_settings/files/settings_help");
-    case O2N_RM_TITLE:
-        return brls::getStr("o2n_settings/files/title_help");
     }
     return "";
 }
@@ -276,9 +260,8 @@ class RemovePage : public Pane
         static O2nContent onCard;
         O2nRemoveItems all;
         char err[256];
-        std::string title = titleOf(g);
-        if (g.packed && o2n_remove_plan(root().c_str(), folder.c_str(), title.c_str(),
-                                        UNPACKED_PARTS, &plan, err, sizeof(err)) == 0) {
+        if (g.packed && o2n_remove_plan(root().c_str(), folder.c_str(), UNPACKED_PARTS, &plan, err,
+                                        sizeof(err)) == 0) {
             keepRuntimeFiles(plan, g.dir(), true, true);
             if (plan.count) {
                 addItem({Item::Unpacked, 0, brls::getStr("o2n_settings/files/unpacked")}, true,
@@ -307,8 +290,8 @@ class RemovePage : public Pane
                 } else if (all.versions && (part == O2N_RM_ROMFS || part == O2N_RM_CODE)) {
                     item.label = brls::getStr("o2n_settings/files/all_versions", item.label);
                 }
-                if (o2n_remove_plan_items(root().c_str(), folder.c_str(), title.c_str(),
-                                          O2N_RM_BIT(part), &one, &plan, err, sizeof(err)) != 0) {
+                if (o2n_remove_plan_items(root().c_str(), folder.c_str(), O2N_RM_BIT(part), &one,
+                                          &plan, err, sizeof(err)) != 0) {
                     why = asSentence(err);
                     return false;
                 }
@@ -395,9 +378,8 @@ class RemovePage : public Pane
         const Game& g = games()[gameIndex(folder)];
         auto job = std::make_shared<Job>();
         job->folder = folder;
-        job->title = titleOf(g);
         static const O2nRemoveItems every = {};
-        if (o2n_remove_plan_items(root().c_str(), folder.c_str(), job->title.c_str(),
+        if (o2n_remove_plan_items(root().c_str(), folder.c_str(),
                                   parts | (unpacked ? UNPACKED_PARTS : 0), unpacked ? &every : &some,
                                   &job->plan, job->err, sizeof(job->err)) != 0) {
             alert(brls::getStr("o2n_settings/files/remove_failed"), asSentence(job->err) + ".");
@@ -427,53 +409,40 @@ void openRemoveFiles(int index)
     openGamePage(index, ROW_REMOVE_FILES(), new RemovePage(index));
 }
 
-std::string uninstallTitle(const Game& game)
-{
-    return game.packed ? brls::getStr("o2n_settings/files/remove_all")
-                       : brls::getStr("o2n_settings/files/uninstall_game");
-}
-
-void uninstallGame(int index)
+void removeAllFiles(int index)
 {
     const Game& g = games()[index];
     auto job = std::make_shared<Job>();
     job->folder = g.folder;
-    job->title = titleOf(g);
-    if (o2n_remove_plan(root().c_str(), job->folder.c_str(), job->title.c_str(),
-                        O2N_RM_BIT(O2N_RM_GAME), &job->plan, job->err, sizeof(job->err)) != 0) {
+    if (o2n_remove_plan(root().c_str(), job->folder.c_str(), O2N_RM_BIT(O2N_RM_GAME), &job->plan,
+                        job->err, sizeof(job->err)) != 0) {
         alert(brls::getStr("o2n_settings/files/remove_failed"), asSentence(job->err) + ".");
         return;
     }
     // A packed game's title stays installed and puts its game.ini back at
     // its next start: the game itself goes only with Delete Software.
     bool packed = g.packed, installed = g.installed != 0;
-    std::string row = uninstallTitle(g);
-    auto run = [job, packed, installed, row] {
-        runJob(job, [job, packed, installed, row](Job&) {
-            reloadGame(job->folder, CATEGORY_FILES(), row);
+    auto run = [job, packed, installed] {
+        runJob(job, [job, packed, installed](Job&) {
+            reloadGame(job->folder, CATEGORY_FILES(), ROW_REMOVE_ALL());
             if (!job->ok) {
                 tellStopped(*job);
             } else if (packed) {
                 alert(brls::getStr("o2n_settings/files/all_removed"),
                       brls::getStr("o2n_settings/files/game_stays"));
             } else if (installed) {
-                alert(brls::getStr("o2n_settings/files/uninstalled"),
+                alert(brls::getStr("o2n_settings/files/all_removed"),
                       brls::getStr("o2n_settings/files/icon_stays"));
             } else {
-                toast(brls::getStr("o2n_settings/files/uninstalled"));
+                toast(brls::getStr("o2n_settings/files/all_removed"));
             }
         });
     };
-    if (packed) {
-        confirm(localizedQuestion(brls::internal::getRawStr("o2n_settings/files/remove_all_confirm"),
-                                  g.displayName()),
-                brls::getStr("o2n_settings/files/remove_all_detail"),
-                brls::getStr("o2n_settings/files/remove_all"), run, true);
-    } else {
-        confirm(localizedQuestion(brls::internal::getRawStr("o2n_settings/files/uninstall_confirm"),
-                                  g.displayName()),
-                brls::getStr("o2n_settings/files/uninstall_detail"),
-                brls::getStr("o2n_settings/files/uninstall"), run, true);
-    }
+    confirm(localizedQuestion(brls::internal::getRawStr("o2n_settings/files/remove_all_confirm"),
+                              g.displayName()),
+            packed      ? brls::getStr("o2n_settings/files/remove_all_detail")
+            : installed ? brls::getStr("o2n_settings/files/remove_all_icon")
+                        : brls::getStr("o2n_settings/files/remove_all_settings"),
+            brls::getStr("o2n_settings/files/remove_all"), run, true);
 }
 }

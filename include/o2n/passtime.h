@@ -247,3 +247,12 @@ static inline uint64_t o2n_gpu_ticks_to_ns(uint64_t t)
 {
     return t / 384u * 625u + t % 384u * 625u / 384u;
 }
+
+/* What to write over the timestamp t of a report the GPU is past, 0 to leave
+   it: the game cleared it, or it is converted already. Two reports to one
+   place can both have landed before the first is found done, or be found
+   done in the other order; converted: what the other one's turn wrote. */
+static inline uint64_t o2n_gpu_report_ns(uint64_t t, uint64_t converted)
+{
+    return t == converted ? 0 : o2n_gpu_ticks_to_ns(t);
+}

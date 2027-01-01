@@ -2,6 +2,7 @@
 """Verify the full Settings NRO translation catalog matrix."""
 from collections import Counter
 import argparse
+import calendar
 import json
 from pathlib import Path
 import re
@@ -92,13 +93,26 @@ profile = set(profile_texts())
 # just because a new upstream release no longer generates their English labels.
 supported = set(read(RES / "en-US/o2n_profile.json"))
 assert profile <= supported, ("new profile strings", sorted(profile - supported))
+
+
+def check_numbers(lang, k, v):
+    # East Asian dates write the month as a number *before* the day.
+    # Check both sequences, not just how many numbers occur in the label.
+    if lang in {"zh-Hans", "zh-Hant", "ja", "ko"} and k.startswith("On now, usually "):
+        months = [str(list(calendar.month_name).index(m))
+                  for m in re.findall(r"[A-Z][a-z]+", k[len("On now, usually "):])]
+        assert months and re.findall(r"([0-9]+)[月월]", v) == months, (lang, k, v)
+        v = re.sub(r"[0-9]+[月월]", "", v)
+    assert re.findall(r"[0-9]+", k) == re.findall(r"[0-9]+", v), (lang, k)
+
+
 for lang in sorted(LOCALES):
     p = RES / lang / "o2n_profile.json"
     translations = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=unique)
     assert set(translations) == supported, (lang, sorted(set(translations) ^ supported))
     for k, v in translations.items():
         assert isinstance(v, str) and v.strip() and not any(c in v for c in "\ufffd\u2581"), (lang, k)
-        assert re.findall(r"[0-9]+", k) == re.findall(r"[0-9]+", v), (lang, k)
+        check_numbers(lang, k, v)
 print(f"o2n_profile: {len(profile)} current + {len(supported-profile)} older × {len(LOCALES)} locales")
 
 if args.title_copies:

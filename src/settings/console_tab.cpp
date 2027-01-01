@@ -1,4 +1,4 @@
-// System: Install a title, Transfer files, the last run, what is running (and ending it), the HOME menu's
+// System: Install a title, Transfer files, updates, the last run, what is running (and ending it), the HOME menu's
 // icons and the logs. Also About.
 #include <borealis/core/i18n.hpp>
 
@@ -42,6 +42,34 @@ class SystemPage : public Pane
             transfer->onPress([] { openTransfer(); });
             add(transfer);
         }
+        if (canUpdate()) {
+            update = new Row(ROW_UPDATE(), Row::Kind::Action);
+            update->setHelp(brls::getStr("o2n_settings/update/channel"));
+            update->onPress([] { openUpdate(); });
+            add(update);
+            auto automatic = looksItselfRow();
+            add(automatic);
+            showUpdate();
+            onUpdateState([this, automatic] {
+                showUpdate();
+                refreshLooksItself(automatic); // also changed on the release page
+            });
+        }
+        if (canUpdateTitles()) {
+            titles = new Row(ROW_UPDATE_TITLES(), Row::Kind::Action);
+            titles->onPress([] { updateTitles(); });
+            add(titles);
+            keys = new Row(ROW_KEYS(), Row::Kind::Action);
+            keys->setHelp(brls::getStr("o2n_settings/update/keys_for"));
+            keys->onPress([this] { chooseKeys([this] { showKeys(); }); });
+            add(keys);
+            showKeys();
+            onGamesChanged([this] {
+                updateGames();
+                showTitles();
+                showKeys(); // copied while Transfer files was open
+            });
+        }
         last = new Row(brls::getStr("o2n_settings/system/last_run"), Row::Kind::Action);
         last->onPress([this] { alert(question("", lastName, " " + lastWords), lastReason); });
         add(last);
@@ -52,17 +80,53 @@ class SystemPage : public Pane
         icons->setHelp(brls::getStr("o2n_settings/system/icons_hint"));
         icons->onPress([] { checkIcons(); });
         add(icons);
-        auto logs = new Row(brls::getStr("o2n_settings/system/delete_logs"), Row::Kind::Danger);
+        logs = new Row(brls::getStr("o2n_settings/system/delete_logs"), Row::Kind::Danger);
         logs->setHelp(brls::getStr("o2n_settings/system/logs_hint"));
         logs->onPress([this] { askDeleteLogs(); });
         add(logs);
+        showTitles();
         showLast();
         showRunning();
     }
 
+    ~SystemPage() override
+    {
+        if (titles) {
+            onGamesChanged(nullptr);
+        }
+        if (update) {
+            onUpdateState(nullptr);
+        }
+    }
+
   private:
-    Row *last, *running;
+    Row *last, *running, *logs, *update = nullptr, *titles = nullptr, *keys = nullptr;
     std::string lastName, lastWords, lastReason;
+
+    void showUpdate()
+    {
+        bool newer = false;
+        std::string state = updateState(newer);
+        update->setValue(state, newer);
+    }
+
+    void showTitles()
+    {
+        if (!titles) {
+            return;
+        }
+        size_t n = oldTitles().size();
+        titles->setValue(n ? brls::getStr("o2n_settings/update/count", n)
+                           : brls::getStr("o2n_settings/update/current"), n != 0);
+        titles->setPress(n != 0);
+    }
+
+    void showKeys()
+    {
+        bool missing = false;
+        keys->setValue(keysState(missing));
+        keys->setWarning(missing);
+    }
 
     // Read again after Delete logs.
     void showLast()
@@ -104,6 +168,10 @@ class SystemPage : public Pane
             : a.pid && !a.self ? brls::getStr("o2n_settings/system/title_id", hex16(a.tid))
                                : "");
         running->setPress(g >= 0);
+        logs->setLocked(g >= 0 ? CLOSE_FIRST() : ""); // the game's log is open
+        if (titles) {
+            titles->setLocked(g >= 0 ? CLOSE_FIRST() : "");
+        }
     }
 
     void endGame()

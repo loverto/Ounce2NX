@@ -1,11 +1,98 @@
 #include "o2n/hook.h"
 
+#include "o2n/dump.h"
 #include "o2n/log.h"
 #include "o2n/util.h"
 
 #define SYM_SIZE 24
 #define STT_OBJECT 1
 #define STT_FUNC 2
+
+/* The catalog (hook.h): a hash table with open addressing of the names
+   requested, each with its offset in every indexed module (0: not there). */
+#define REQUESTS 512
+typedef struct {
+    const char *name;
+    uint8_t type;
+    uint64_t offset[O2N_MAX_MODULES];
+} Symbol;
+
+static Symbol catalog[REQUESTS];
+static struct {
+    const uint8_t *img;
+    const O2nNsoHeader *header;
+    uint64_t size;
+} indexed[O2N_MAX_MODULES];
+static unsigned modules;
+
+void o2n_hook_catalog_reset(void)
+{
+    modules = 0;
+    for (unsigned i = 0; i < REQUESTS; i++) {
+        catalog[i].name = NULL;
+    }
+}
+
+static Symbol *lookup(const char *name, uint8_t type, uint64_t bound)
+{
+    unsigned hash = type;
+    for (uint64_t i = 0; ; i++) {
+        if (i == bound || i == 1024) {
+            return NULL;
+        }
+        if (!name[i]) {
+            break;
+        }
+        hash = hash * 33 + (uint8_t)name[i];
+    }
+    for (unsigned i = 0; i < REQUESTS; i++) {
+        Symbol *s = &catalog[(hash + i) % REQUESTS];
+        if (!s->name || (s->type == type && !o2n_strcmp(s->name, name))) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+void o2n_hook_request(const char *name, bool object)
+{
+    uint8_t type = object ? STT_OBJECT : STT_FUNC;
+    Symbol *s = name && !modules ? lookup(name, type, UINT64_MAX) : NULL;
+    if (s && !s->name) {
+        s->name = name;
+        s->type = type;
+    }
+}
+
+void o2n_hook_index(const uint8_t *img, uint64_t size, const O2nNsoHeader *h)
+{
+    uint64_t ro = h->seg[1].mem_off;
+    uint64_t sym = ro + h->dynsym_off, str = ro + h->dynstr_off;
+    if (modules == O2N_MAX_MODULES || sym + h->dynsym_size > size || str + h->dynstr_size > size) {
+        return;
+    }
+    unsigned m = modules++;
+    indexed[m].img = img;
+    indexed[m].size = size;
+    indexed[m].header = h;
+    for (unsigned i = 0; i < REQUESTS; i++) {
+        catalog[i].offset[m] = 0;
+    }
+    for (uint64_t p = sym; p + SYM_SIZE <= sym + h->dynsym_size; p += SYM_SIZE) {
+        uint8_t type = img[p + 4] & 15;
+        if ((type != STT_FUNC && type != STT_OBJECT) || !(img[p + 6] | img[p + 7])) {
+            continue;
+        }
+        uint32_t off = o2n_rd32(img + p);
+        if (off >= h->dynstr_size) {
+            continue;
+        }
+        Symbol *s = lookup((const char *)img + str + off, type, h->dynstr_size - off);
+        if (s && s->name && !s->offset[m]) {
+            s->offset[m] = o2n_rd64(img + p + 8);
+        }
+    }
+}
 
 uint64_t o2n_hook_reserve_words(uint32_t n)
 {
@@ -35,6 +122,16 @@ static uint64_t find_sym(const uint8_t *img, uint64_t img_size, const O2nNsoHead
     if (!h->dynsym_size || !h->dynstr_size || sym + h->dynsym_size > img_size ||
         str + h->dynstr_size > img_size) {
         return 0;
+    }
+    for (unsigned m = 0; m < modules; m++) {
+        if (indexed[m].img == img && indexed[m].header == h && indexed[m].size == img_size) {
+            Symbol *s = lookup(name, type, UINT64_MAX);
+            if (s && s->name) {
+                return s->offset[m];
+            }
+            O2N_DEBUG("hook: %s was not requested, so the symbol table is searched", name);
+            break;
+        }
     }
     size_t want = o2n_strlen(name);
     for (uint64_t p = sym; p + SYM_SIZE <= sym + h->dynsym_size; p += SYM_SIZE) {
@@ -176,6 +273,7 @@ bool o2n_hook_install_probe_at(uint8_t *img, uint64_t text_size, uint64_t img_ad
         o2n_snprintf(err, errsz, "the instruction there (0x%08x) cannot move: %s", insn, why);
         return false;
     }
+    t = o2n_rewrite_area(t, img_addr + off);
     t->patch_used = O2N_ALIGN_UP(t->patch_used, 2);
     if (t->patch_used + O2N_PROBE_VENEER_WORDS > t->patch_cap) {
         o2n_snprintf(err, errsz, "patch area full");
@@ -200,6 +298,7 @@ bool o2n_hook_install_at(uint8_t *img, uint64_t text_size, uint64_t img_addr, O2
         o2n_snprintf(err, errsz, "+0x%lx is not in text", (unsigned long)off);
         return false;
     }
+    t = o2n_rewrite_area(t, img_addr + off);
     t->patch_used = O2N_ALIGN_UP(t->patch_used, 2);
     if (t->patch_used + O2N_HOOK_VENEER_WORDS > t->patch_cap) {
         o2n_snprintf(err, errsz, "patch area full");
@@ -236,6 +335,7 @@ bool o2n_hook_install_wrap_at(uint8_t *img, uint64_t text_size, uint64_t img_add
         o2n_snprintf(err, errsz, "the instruction there (0x%08x) cannot move: %s", insn, why);
         return false;
     }
+    t = o2n_rewrite_area(t, img_addr + off);
     uint64_t used = O2N_ALIGN_UP(t->patch_used, 2);
     if (used + O2N_HOOK_WRAP_WORDS > t->patch_cap) {
         o2n_snprintf(err, errsz, "patch area full");

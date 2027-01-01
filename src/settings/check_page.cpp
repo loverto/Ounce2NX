@@ -335,11 +335,11 @@ class ResultPage : public Pane
         }
         if (inTitle || r.more) {
             return reset ? brls::getStr("o2n_settings/files/reinstall_remove_start",
-                                        brls::getStr("o2n_settings/files/remove_all"))
+                                        ROW_REMOVE_ALL())
                          : brls::getStr("o2n_settings/files/reinstall_start");
         }
         return reset ? brls::getStr("o2n_settings/files/remove_start",
-                                    brls::getStr("o2n_settings/files/remove_all"))
+                                    ROW_REMOVE_ALL())
                      : brls::getStr("o2n_settings/files/start_once");
     }
 

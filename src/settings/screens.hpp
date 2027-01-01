@@ -6,10 +6,15 @@
 #include <borealis.hpp>
 #include <borealis/core/i18n.hpp>
 
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "games.hpp"
 #include "kit.hpp"
+#include "o2n/app_update.h"
+#include "o2n/keyset.h"
+#include "o2n/nsp_install.h"
 
 namespace o2n::ui
 {
@@ -21,12 +26,15 @@ void openFirstScreen();
 void openGamePage(int index, const std::string& title, Pane* page);
 
 // Over the first screen, a page of its own that belongs to no game.
-void openPage(const std::string& title, Pane* page);
+Screen* openPage(const std::string& title, Pane* page);
 
 // The game's screen on top is made anew from the SD card, on the row `row`
 // of `category`: its files have changed. Back to the games when it is no
 // longer there.
 void reloadGame(const std::string& folder, const std::string& category, const std::string& row);
+
+// The games list again from the SD card, on the first screen.
+void refreshHome();
 
 // System and About, in the first screen's sidebar.
 void addAppTabs(Tabs* tabs);
@@ -47,6 +55,8 @@ void stopFileCheck();
 
 // Install a title (install_page.cpp).
 void openInstall();
+// Shared with the title update result. Resolve strings on the UI thread.
+void installWords(const O2nNspEnd& end, std::string& what, std::string& todo);
 // Stops a running install, waits for its thread and gives the USB port back.
 // Before the app exits, by any way.
 void stopInstall();
@@ -56,10 +66,57 @@ void openTransfer();
 // As stopInstall.
 void stopTransfer();
 
-// Remove files and Uninstall game or Remove all (remove_page.cpp).
+// app.ini, the app's own settings (update_page.cpp). saveAppIni: false when
+// the SD card did not take it.
+O2nAppIni& appIni();
+bool saveAppIni();
+
+// New versions of this app (update_page.cpp). Not where it cannot start
+// itself again: see o2n_ui_can_restart.
+bool canUpdate();
+// At the app's start: says so when it was updated. Looks for a new version in
+// the background when the player has turned that on, and asks whether to
+// update.
+void startUpdate();
+// The version, or a newer one ("0.1.9 available"); `newer`: there is one.
+std::string updateState(bool& newer);
+// Called when the release or automatic check preference changes; one listener.
+void onUpdateState(std::function<void()> changed);
+// Looks for a new version and opens its page.
+void openUpdate();
+bool looksItself();
+void setLooksItself(bool on);
+Row* looksItselfRow(); // its row, on two pages
+void refreshLooksItself(Row* row);
+// As stopInstall.
+void stopUpdate();
+
+// Installed titles from an older Ounce2NX, brought to this version
+// (title_page.cpp). Not where a title opened the app: it runs.
+bool canUpdateTitles();
+// Of the game at `index`, whose Files page is open.
+void updateTitle(int index);
+// All of them; asks first, with `before` as the question's first line, if any.
+void updateTitles(const std::string& before = "");
+// The games whose title is older.
+std::vector<int> oldTitles();
+// As stopInstall.
+void stopTitleUpdate();
+
+// The player's prod.keys, which that needs (keys_page.cpp). False when none is
+// chosen or copied by the desktop app, or the file is no longer there.
+bool loadKeys(O2nKeyset& out);
+// Where the file is, for its row; `missing`: it is no longer there.
+std::string keysState(bool& missing);
+// The page to choose the file on; `then` once that is done.
+void chooseKeys(std::function<void()> then);
+
+// Remove files and Remove all files (remove_page.cpp).
 void openRemoveFiles(int index);
-void uninstallGame(int index);
-std::string uninstallTitle(const Game& game);
+void removeAllFiles(int index);
+
+// Why a row takes no press while a game runs.
+inline std::string CLOSE_FIRST() { return brls::getStr("o2n_settings/game_tab/close_first"); }
 
 // The names of what comes back into focus after a change.
 // Resolve only after borealis has loaded the selected locale. Restoring
@@ -68,7 +125,14 @@ inline std::string CATEGORY_GAME() { return brls::getStr("o2n_settings/home/game
 inline std::string CATEGORY_FILES() { return brls::getStr("o2n_settings/home/files"); }
 inline std::string ROW_INSTALL() { return brls::getStr("o2n_settings/home/install"); }
 inline std::string ROW_TRANSFER() { return brls::getStr("o2n_settings/home/transfer"); }
+inline std::string ROW_UPDATE() { return brls::getStr("o2n_settings/home/update"); }
+inline std::string ROW_LOOKS_ITSELF() { return brls::getStr("o2n_settings/home/automatic"); }
+inline std::string ROW_UPDATE_TITLES() { return brls::getStr("o2n_settings/home/update_titles"); }
+inline std::string ROW_UPDATE_TITLE() { return brls::getStr("o2n_settings/home/update_title"); }
+inline std::string ROW_REBUILD() { return brls::getStr("o2n_settings/home/rebuild"); }
+inline std::string ROW_KEYS() { return brls::getStr("o2n_settings/home/keys"); }
 inline std::string ROW_VERSION() { return brls::getStr("o2n_settings/home/version"); }
 inline std::string ROW_CHECK_FILES() { return brls::getStr("o2n_settings/home/check"); }
 inline std::string ROW_REMOVE_FILES() { return brls::getStr("o2n_settings/home/remove"); }
+inline std::string ROW_REMOVE_ALL() { return brls::getStr("o2n_settings/home/remove_all"); }
 }

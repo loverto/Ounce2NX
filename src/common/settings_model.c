@@ -744,27 +744,38 @@ static const struct {
 #endif
     const char *words;
     bool reason; /* the rest of the summary says why */
+    bool failed; /* o2n_run_failed */
 } RUN_ENDS[] = {
-    {"Game entered but", O2N_STATUS(NULL, ""), false}, /* closed from the HOME menu, or hung */
-    {"Game ran and stopped: exit", O2N_STATUS(NULL, ""), false},
-    {"Game ran and stopped: returned", O2N_STATUS(NULL, ""), false},
-    {"Game ran and stopped: out of memory", O2N_STATUS("run_memory", "ran out of memory"), true},
+    {"Game entered but", O2N_STATUS(NULL, ""), false, false}, /* closed from the HOME menu, or hung */
+    {"Game ran and stopped: exit", O2N_STATUS(NULL, ""), false, false},
+    {"Game ran and stopped: returned", O2N_STATUS(NULL, ""), false, false},
+    {"Game ran and stopped: out of memory", O2N_STATUS("run_memory", "ran out of memory"), true, true},
     {"Game ran and stopped: GPU driver out of memory",
-     O2N_STATUS("run_memory", "ran out of memory"), true},
+     O2N_STATUS("run_memory", "ran out of memory"), true, true},
     {"Game ran and stopped: retry loop",
-     O2N_STATUS("run_retry", "stopped after repeated errors"), true},
-    {"Game ran and stopped: ", O2N_STATUS("run_crash", "crashed"), true},
-    {"Module dump done: ", O2N_STATUS("run_modules", "saved its modules"), true},
-    {"Boot failed: ", O2N_STATUS("run_start", "did not start"), true},
-    {"Could not start", O2N_STATUS("run_start", "did not start"), false},
-    {"Lazy memory ready", O2N_STATUS("run_start", "did not start"), false},
-    {"Self-test failed", O2N_STATUS("run_test_failed", "failed the self-test"), false},
-    {"Self-test passed", O2N_STATUS("run_test_passed", "passed the self-test"), false},
-    {"Map test passed", O2N_STATUS("run_loaded", "loaded without errors"), false},
-    {"Stopped in the ", O2N_STATUS("run_start", "did not start"), true},
-    {"The Ounce2NX runtime itself crashed", O2N_STATUS("run_crash", "crashed"), false},
+     O2N_STATUS("run_retry", "stopped after repeated errors"), true, true},
+    {"Game ran and stopped: ", O2N_STATUS("run_crash", "crashed"), true, true},
+    {"Module dump done: ", O2N_STATUS("run_modules", "saved its modules"), true, false},
+    {"Boot failed: ", O2N_STATUS("run_start", "did not start"), true, false},
+    {"Could not start", O2N_STATUS("run_start", "did not start"), false, false},
+    {"Lazy memory ready", O2N_STATUS("run_start", "did not start"), false, false},
+    {"Self-test failed", O2N_STATUS("run_test_failed", "failed the self-test"), false, false},
+    {"Self-test passed", O2N_STATUS("run_test_passed", "passed the self-test"), false, false},
+    {"Map test passed", O2N_STATUS("run_loaded", "loaded without errors"), false, false},
+    {"Stopped in the ", O2N_STATUS("run_start", "did not start"), true, false},
+    {"The Ounce2NX runtime itself crashed", O2N_STATUS("run_crash", "crashed"), false, true},
 };
 #undef O2N_STATUS
+
+bool o2n_run_failed(const char *summary)
+{
+    for (size_t k = 0; k < O2N_ARRAY_SIZE(RUN_ENDS); k++) {
+        if (strncmp(summary, RUN_ENDS[k].start, strlen(RUN_ENDS[k].start)) == 0) {
+            return RUN_ENDS[k].failed;
+        }
+    }
+    return false;
+}
 
 void o2n_run_words(const char *summary, char *words, size_t wordssz, char *reason,
                    size_t reasonsz)

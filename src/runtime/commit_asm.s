@@ -27,6 +27,9 @@
  *    that range (a reclaim's read-only moment) and a translation fault in a
  *    chunk whose bit is clear (mapped again by another thread meanwhile)
  *    are retried like the lazy heap's repeats;
+ *  - an alignment fault on an atomic at an address the Switch 2 serves
+ *    misaligned (an exclusive loop the rewrite made, a load-acquire or a
+ *    store-release) is run in C and resumes after it (o2n/misalign.h, at 70);
  *  - a data abort at o2n_safe_all_zero's or o2n_safe_copy's load resumes at
  *    its fix-up, which returns -1 (diagnostics and RAM compression read
  *    memory the game owns: a buffer in an IPC request is NotMapped until the
@@ -57,6 +60,7 @@
 #define F_PC  0x58
 #define F_ESR 0x6c
 #define F_FAR 0x70
+#define MISALIGN_STACK 0x2000        /* o2n_misalign_fault's (o2n/misalign.h) */
 
 #define C_BASE       0x00
 #define C_LIMIT      0x08
@@ -282,7 +286,10 @@ __wrap___libnx_exception_entry:
     mrs     x5, tpidrro_el0
     ldrh    w5, [x5, #0x100]        /* the SDK's disable counter (o2n/pinfault.h) */
     cbnz    w5, 80f
-    and     w3, w2, #0x3c           /* DFSC[5:2] == 0b0001: translation fault, any level */
+    and     w3, w2, #0x3f
+    cmp     w3, #0x21               /* alignment fault: a misaligned atomic (at 70) */
+    b.eq    70f
+71: and     w3, w2, #0x3c           /* DFSC[5:2] == 0b0001: translation fault, any level */
     cmp     w3, #0x04
     b.eq    3f
     cmp     w3, #0x0c               /* 0b0011: permission fault, any level */
@@ -806,6 +813,80 @@ __wrap___libnx_exception_entry:
     svc     #0x28                   /* ReturnFromException(0): resume */
     brk     #0
 
+    /* An alignment fault (o2n/misalign.h): an atomic at an address the
+       Switch 2 serves misaligned. o2n_misalign_fault runs it in C on its own
+       stack (one thread at a time is in a user exception), from every
+       register: x0..x8, lr and sp from the frame, x9..x29 as they are now
+       (registers[32] at sp; x0, x1, the kernel's sp and x30 after it). The
+       kernel keeps x9..x29 as they are at ReturnFromException, so they are
+       loaded from the array first; the C code wrote x0..x8, lr, pc and NZCV
+       into the frame. Not mapped or not writable: on as a translation or
+       permission fault (ESR's DFSC rewritten in the frame), which maps it
+       and resumes at the same instruction; anything else to the crash
+       path. */
+70: mov     x5, sp
+    adrp    x6, o2n_misalign_stack + MISALIGN_STACK
+    add     x6, x6, :lo12:o2n_misalign_stack + MISALIGN_STACK
+    mov     sp, x6
+    sub     sp, sp, #0x120
+    ldp     x2, x3, [x1, #0x00]
+    stp     x2, x3, [sp, #0x00]
+    ldp     x2, x3, [x1, #0x10]
+    stp     x2, x3, [sp, #0x10]
+    ldp     x2, x3, [x1, #0x20]
+    stp     x2, x3, [sp, #0x20]
+    ldp     x2, x3, [x1, #0x30]
+    stp     x2, x3, [sp, #0x30]
+    ldr     x2, [x1, #0x40]
+    stp     x2, x9, [sp, #0x40]
+    stp     x10, x11, [sp, #0x50]
+    stp     x12, x13, [sp, #0x60]
+    stp     x14, x15, [sp, #0x70]
+    stp     x16, x17, [sp, #0x80]
+    stp     x18, x19, [sp, #0x90]
+    stp     x20, x21, [sp, #0xa0]
+    stp     x22, x23, [sp, #0xb0]
+    stp     x24, x25, [sp, #0xc0]
+    stp     x26, x27, [sp, #0xd0]
+    stp     x28, x29, [sp, #0xe0]
+    ldp     x2, x3, [x1, #F_LR]     /* lr and sp: registers 30 and 31 */
+    stp     x2, x3, [sp, #0xf0]
+    stp     x0, x1, [sp, #0x100]
+    stp     x5, x30, [sp, #0x110]
+    mov     x0, sp
+    bl      o2n_misalign_fault      /* (registers, frame): x1 is the frame */
+    mov     w6, w0
+    ldp     x0, x1, [sp, #0x100]
+    ldr     x9, [sp, #0x48]
+    ldp     x10, x11, [sp, #0x50]
+    ldp     x12, x13, [sp, #0x60]
+    ldp     x14, x15, [sp, #0x70]
+    ldp     x16, x17, [sp, #0x80]
+    ldp     x18, x19, [sp, #0x90]
+    ldp     x20, x21, [sp, #0xa0]
+    ldp     x22, x23, [sp, #0xb0]
+    ldp     x24, x25, [sp, #0xc0]
+    ldp     x26, x27, [sp, #0xd0]
+    ldp     x28, x29, [sp, #0xe0]
+    ldp     x5, x30, [sp, #0x110]
+    mov     sp, x5
+    cbnz    w6, 72f
+    mov     w0, #0
+    svc     #0x28                   /* ReturnFromException(0): resume after the loop */
+    brk     #0
+72: ldr     w2, [x1, #F_ESR]
+    cmp     w6, #1                  /* O2N_MISALIGN_UNMAPPED */
+    b.eq    73f
+    cmp     w6, #2                  /* O2N_MISALIGN_READ_ONLY */
+    b.ne    99f
+    and     w2, w2, #0xffffffc0
+    orr     w2, w2, #0x0f           /* permission fault, level 3 */
+    b       74f
+73: and     w2, w2, #0xffffffc0
+    orr     w2, w2, #0x07           /* translation fault, level 3 */
+74: str     w2, [x1, #F_ESR]
+    b       71b
+
     /* A data abort taken inside an SDK critical section (the TLS disable
        counter set): the kernel has pinned the thread, which may call no SVC
        but ReturnFromException (o2n/pinfault.h). o2n_pinned_fault hands a
@@ -861,7 +942,11 @@ __wrap___libnx_exception_entry:
        Any other thread is counted (g_o2n_crash_parked) and resumed in a
        sleep loop on its own stack, which also leaves the user exception, so
        faults of other threads (lazy memory) are still served while the
-       report is written. */
+       report is written. A parked thread's disable counter goes to 0 first:
+       the kernel refuses every SVC of a thread that has it set and is not
+       pinned, ReturnFromException and SleepThread included. One the kernel
+       pinned (the interrupt flag at TLS + 0x102, which the kernel sets when
+       it pins) parks at o2n_crash_park_pinned, which lets it go. */
 99: cbz     x1, 96f                 /* no frame: libnx aborts at once */
     adrp    x2, g_o2n_crash_owner
     add     x2, x2, :lo12:g_o2n_crash_owner
@@ -876,10 +961,13 @@ __wrap___libnx_exception_entry:
     sub     x7, x7, x8
     cmp     x7, #4
     b.ls    95f                     /* its unpin was refused: it was not pinned, so it may sleep */
-    ldrh    w8, [x3, #0x100]        /* the SDK's disable counter (o2n/pinfault.h) */
     adrp    x5, g_o2n_crash_parked
     add     x5, x5, :lo12:g_o2n_crash_parked
     atomic_inc x5
+    ldr     w8, [x3, #0x100]        /* the disable counter, and at 0x102 the interrupt flag */
+    cbz     w8, 95f                 /* neither: the plain park */
+    strh    wzr, [x3, #0x100]       /* counter 0: its SVCs are allowed once it is let go */
+    lsr     w8, w8, #16             /* the interrupt flag: pinned */
     adr     x6, o2n_crash_park_pinned
     cbnz    w8, 94f
 95: adr     x6, o2n_crash_park
@@ -889,7 +977,38 @@ __wrap___libnx_exception_entry:
     brk     #0
 97: stxr    w5, x3, [x2]
     cbnz    w5, 98b
-96: b       __real___libnx_exception_entry
+
+    /* The reporting thread. libnx's entry and the crash report make SVCs,
+       and none is allowed with the disable counter set on a thread the
+       kernel has not pinned, and almost none on one it has pinned: a crash
+       inside an SDK critical section ended the process without a report
+       (or with only the helper's line, o2n/pinfault.h). So the counter goes
+       to 0, and a pinned thread lets itself go with
+       SynchronizePreemptionState, which the kernel allows a pinned thread.
+       That SVC clears x8..x17 on its return: x0 (the exception type), x1
+       (the frame) and x9..x17 (the game's registers, which libnx's entry
+       writes to the report) are kept on the stack around it. x8 is in the
+       frame; x2 and x3 are lost, as on the other ways here. */
+96: mrs     x2, tpidrro_el0
+    ldr     w3, [x2, #0x100]        /* the disable counter, and at 0x102 the interrupt flag */
+    cbz     w3, 89f                 /* outside any section: nothing to undo */
+    strh    wzr, [x2, #0x100]       /* counter 0 */
+    lsr     w3, w3, #16             /* the interrupt flag: pinned */
+    cbz     w3, 89f                 /* not pinned: its SVCs are allowed now */
+    stp     x0, x1, [sp, #-0x60]!
+    stp     x9, x10, [sp, #0x10]
+    stp     x11, x12, [sp, #0x20]
+    stp     x13, x14, [sp, #0x30]
+    stp     x15, x16, [sp, #0x40]
+    str     x17, [sp, #0x50]
+    svc     #0x36                   /* SynchronizePreemptionState: unpinned */
+    ldp     x9, x10, [sp, #0x10]
+    ldp     x11, x12, [sp, #0x20]
+    ldp     x13, x14, [sp, #0x30]
+    ldp     x15, x16, [sp, #0x40]
+    ldr     x17, [sp, #0x50]
+    ldp     x0, x1, [sp], #0x60
+89: b       __real___libnx_exception_entry
     .size   __wrap___libnx_exception_entry, . - __wrap___libnx_exception_entry
 
     /* A restore outside the exception entry: x0 the slot, sp its stack. Every
@@ -1190,6 +1309,12 @@ o2n_commit_test_regs:
     .balign 16
 o2n_zsave:
     .space  0x280
+
+    /* The stack o2n_misalign_fault runs on (at 70 above). */
+    .section .bss.o2n_misalign_stack, "aw", %nobits
+    .balign 16
+o2n_misalign_stack:
+    .space  MISALIGN_STACK
 
     /* o2n_heap_map_tramp's save area: its return, the game's x30, x9..x18,
        sp, fpsr, fpcr, then q0..q31; at 0x280 x0 and x1 for 80 above. */
